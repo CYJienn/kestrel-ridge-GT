@@ -1,0 +1,122 @@
+import * as THREE from 'three';
+import { rng } from '../sim/math.js';
+
+export function canvas(w, h, draw, opt = {}) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'); draw(g, w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = opt.linear ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+  t.anisotropy = opt.aniso ?? 8;
+  if (opt.repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+/** Tileable RGBA noise: R fine grain, G soft clouds, B stones, A streaks. */
+export function noiseTexture(size = 512) {
+  const R = rng(42), data = new Uint8Array(size * size * 4);
+  const layer = (cells) => {
+    const g = Float32Array.from({ length: cells * cells }, () => R());
+    return (x, y) => {
+      const u = (x / size) * cells, v = (y / size) * cells, i = u | 0, j = v | 0;
+      let a = u - i, b = v - j; a = a * a * (3 - 2 * a); b = b * b * (3 - 2 * b);
+      const p = g[j * cells + i], q = g[j * cells + ((i + 1) % cells)];
+      const r = g[((j + 1) % cells) * cells + i], s = g[((j + 1) % cells) * cells + ((i + 1) % cells)];
+      return p + (q - p) * a + (r - p) * b + (p - q - r + s) * a * b;
+    };
+  };
+  const soft = [4, 8, 16, 32, 64].map(layer), grain = [128, 256].map(layer);
+  const N = 60, pts = Array.from({ length: N * N }, () => [R(), R(), R()]);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const o = (y * size + x) * 4;
+    let c = 0, a = 0.5;
+    for (const f of soft) { c += f(x, y) * a; a *= 0.55; }
+    const u = (x / size) * N, v = (y / size) * N, i = u | 0, j = v | 0;
+    let d1 = 9, tone = 0;
+    for (let m = -1; m < 2; m++) for (let n = -1; n < 2; n++) {
+      const p = pts[((j + m + N) % N) * N + ((i + n + N) % N)];
+      const d = (i + n + p[0] - u) ** 2 + (j + m + p[1] - v) ** 2;
+      if (d < d1) { d1 = d; tone = p[2]; }
+    }
+    data[o] = 255 * (grain[0](x, y) * 0.45 + grain[1](x, y) * 0.35 + R() * 0.2);
+    data[o + 1] = 255 * Math.min(1, c);
+    data[o + 2] = 255 * Math.max(0, 1 - Math.sqrt(d1) * 1.1) * (0.55 + 0.45 * tone);
+    data[o + 3] = 255 * layerStreak(x, y);
+  }
+  function layerStreak(x, y) { return 0.5 * soft[3](x, (y * 0.125) % size) + 0.5 * soft[4](x, (y * 0.0625) % size); }
+  const t = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true;
+  return t;
+}
+
+export const leafTexture = () => canvas(256, 256, (g, w) => {
+  const R = rng(5);
+  for (let i = 0; i < 420; i++) {
+    const a = R() * 6.28, r = Math.sqrt(R()) * w * 0.44, x = w / 2 + Math.cos(a) * r, y = w / 2 + Math.sin(a) * r;
+    const l = 20 + R() * 24 + (1 - y / w) * 9;
+    g.fillStyle = `hsl(${78 + R() * 32} ${34 + R() * 20}% ${l}%)`;
+    g.save(); g.translate(x, y); g.rotate(R() * 6.28); g.beginPath(); g.ellipse(0, 0, 5 + R() * 7, 2.5 + R() * 3.4, 0, 0, 6.28); g.fill(); g.restore();
+  }
+});
+export const needleTexture = () => canvas(256, 256, (g, w) => {
+  const R = rng(9);
+  g.strokeStyle = '#3a2f22'; g.lineWidth = 4; g.beginPath(); g.moveTo(w / 2, w); g.lineTo(w / 2, 12); g.stroke();
+  for (let i = 0; i < 3000; i++) {
+    const y = R() * w, side = R() < 0.5 ? -1 : 1, len = (0.16 + 0.84 * (y / w)) * w * 0.46 * (0.35 + 0.65 * R());
+    g.strokeStyle = `hsl(${98 + R() * 36} ${28 + R() * 18}% ${14 + R() * 19}%)`; g.lineWidth = 1.5 + R() * 1.4;
+    const x0 = w / 2 + side * R() * len * 0.7; g.beginPath(); g.moveTo(x0, y); g.lineTo(x0 + side * len * 0.36, y - 6 - R() * 16); g.stroke();
+  }
+});
+
+export const SPONSORS = [
+  ['HALCYON', '#0d1b2a', '#f2e9d8'], ['NORTHLINE', '#f4f4ef', '#b3261e'], ['PALISADE BRAKES', '#c8102e', '#ffffff'], ['ORBIT TELEMETRY', '#101418', '#53d3c7'],
+  ['FERNWAY', '#1f5c3a', '#f3f0dc'], ['KESTREL RIDGE', '#e8e4d8', '#1c2b39'], ['MERIDIAN OIL', '#f0b323', '#161616'], ['TALLOW & PIKE', '#2a2d63', '#f6d9a8'],
+];
+/** One strip holding every trackside board, eight cells wide. */
+export const boardTexture = () => canvas(2048, 256, (g, w, h) => {
+  SPONSORS.forEach(([t, bg, fg], i) => {
+    const x = (i % 4) * 512, y = (i >> 2) * 128;
+    g.fillStyle = bg; g.fillRect(x, y, 512, 128);
+    g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+    let s = 76; do { g.font = `italic 800 ${s}px "Barlow Condensed", "Arial Narrow", Arial`; s -= 3; } while (g.measureText(t).width > 455);
+    g.fillText(t, x + 256, y + 68); g.fillRect(x + 24, y + 112, 464, 4);
+  });
+});
+export const crowdTexture = () => canvas(1024, 64, (g, w, h) => {
+  const R = rng(77), cols = ['#b33a3a', '#e8e6df', '#2d4d7c', '#26282c', '#d8b04a', '#577a5b', '#8e4f77', '#c9c3b8', '#3b6a87', '#dd7a3c'];
+  for (let x = 0; x < w; x += 15) {
+    if (R() < 0.16) continue;
+    const y = 16 + R() * 9, c = cols[(R() * cols.length) | 0];
+    g.fillStyle = c; g.beginPath(); g.roundRect(x, y + 10, 13, 44, 5); g.fill();
+    g.fillStyle = `hsl(${18 + R() * 14} ${30 + R() * 22}% ${26 + R() * 44}%)`; g.beginPath(); g.arc(x + 6.5, y + 5, 5.4, 0, 6.3); g.fill();
+    g.fillStyle = R() < 0.4 ? cols[(R() * cols.length) | 0] : '#2c221b'; g.beginPath(); g.arc(x + 6.5, y + 3.4, 5.4, Math.PI, 0); g.fill();
+  }
+});
+export const fenceTexture = () => canvas(128, 128, (g, w) => {
+  g.strokeStyle = 'rgba(150,156,160,.95)'; g.lineWidth = 2.2;
+  for (let i = -w; i < w * 2; i += 16) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + w, w); g.moveTo(i + w, 0); g.lineTo(i, w); g.stroke(); }
+}, { repeat: true });
+export const tireWallTexture = () => canvas(256, 128, (g, w, h) => {
+  g.fillStyle = '#101112'; g.fillRect(0, 0, w, h);
+  for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
+    const x = c * 64, y = r * 32, gr = g.createLinearGradient(x, 0, x + 64, 0);
+    gr.addColorStop(0, '#070707'); gr.addColorStop(0.5, '#3a3b3d'); gr.addColorStop(1, '#070707');
+    g.fillStyle = gr; g.fillRect(x + 1, y + 2, 62, 28); g.fillStyle = '#0006'; for (let k = 6; k < 60; k += 6) g.fillRect(x + k, y + 4, 1.6, 24);
+  }
+  g.fillStyle = '#d9d7d0'; g.fillRect(0, 34, w, 26); g.fillStyle = '#b8292f'; g.fillRect(0, 34, 128, 26);
+}, { repeat: true });
+export const garageTexture = () => canvas(512, 256, (g, w, h) => {
+  g.fillStyle = '#c9ccce'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#16222c'; g.fillRect(0, 18, w, 74); g.strokeStyle = '#8b959c'; g.lineWidth = 3;
+  for (let x = 0; x <= w; x += 32) { g.beginPath(); g.moveTo(x, 18); g.lineTo(x, 92); g.stroke(); }
+  const s = g.createLinearGradient(0, 18, 0, 92); s.addColorStop(0, '#9fc0d466'); s.addColorStop(1, '#9fc0d411'); g.fillStyle = s; g.fillRect(0, 18, w, 74);
+  for (let i = 0; i < 2; i++) {
+    const x = i * 256 + 18, gr = g.createLinearGradient(0, 120, 0, h); gr.addColorStop(0, '#e9e4d4'); gr.addColorStop(0.35, '#6d6a62'); gr.addColorStop(1, '#2c2d30');
+    g.fillStyle = gr; g.fillRect(x, 124, 220, 132); g.fillStyle = '#1b1d20'; g.fillRect(x + 14, 176, 40, 64); g.fillRect(x + 160, 186, 46, 54);
+    g.fillStyle = ['#b3261e', '#23527c'][i]; g.fillRect(x, 104, 220, 18); g.fillStyle = '#fff'; g.font = '700 15px Arial'; g.fillText(`GARAGE ${i + 1}`, x + 8, 118);
+  }
+}, { repeat: true });
+export const softSprite = () => canvas(64, 64, (g) => {
+  const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.45, 'rgba(255,255,255,.42)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 64, 64);
+}, { linear: true });
