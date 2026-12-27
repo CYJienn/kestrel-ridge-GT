@@ -104,6 +104,7 @@ class Game {
 
   update(dt) {
     const I = this.input, drive = this.state === 'drive';
+    I.poll();
     if (I.hit('Escape', 'KeyP')) { if (drive) this.pause(); else if (this.state === 'paused') this.resume(); }
     if (this.state === 'paused') return;
     const me = this.race.playerEntry, car = me.car;

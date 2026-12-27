@@ -17,6 +17,17 @@ export class Input {
   endFrame() { this.pressed.clear(); }
   pads() { return [...(navigator.getGamepads?.() ?? [])].filter(Boolean); }
 
+  /** True once per press of a gamepad or wheel button. */
+  #edge(p, i) { const k = p.index + ':' + i, d = !!p.buttons[i]?.pressed, was = this.prevB[k]; this.prevB[k] = d; return d && !was; }
+
+  /** Turns the gamepad's camera, pause and reset buttons into key presses. Call once a frame, before `hit`, also while paused. */
+  poll() {
+    for (const p of this.pads()) {
+      if (p.mapping !== 'standard' || this.wheelMap?.id === p.id) continue;
+      for (const [i, code] of [[3, 'KeyC'], [9, 'Escape'], [8, 'KeyR']]) if (this.#edge(p, i)) this.pressed.add(code);
+    }
+  }
+
   /** Largest useful steering angle at this speed, as a fraction of full lock. */
   static limit(car) {
     const v = Math.max(4, Math.abs(car.vf)), L = car.spec.a + car.spec.b, grip = 15 + v * 0.09;
@@ -29,7 +40,7 @@ export class Input {
     let dig = (on('ArrowLeft', 'KeyA') ? 1 : 0) - (on('ArrowRight', 'KeyD') ? 1 : 0), analog = null;
 
     for (const p of this.pads()) {
-      const m = this.wheelMap, edge = (i) => { const k = p.index + ':' + i, d = !!p.buttons[i]?.pressed, was = this.prevB[k]; this.prevB[k] = d; return d && !was; };
+      const m = this.wheelMap, edge = (i) => this.#edge(p, i);
       if (m && m.id === p.id) {
         const ax = (a) => (a.axis != null ? clamp((p.axes[a.axis] - a.rest) / (a.full - a.rest), 0, 1) : p.buttons[a.button]?.value ?? 0);
         direct = clamp((p.axes[m.steer.axis] - m.steer.rest) * m.steer.sign * (m.lock ?? 1.6), -1, 1); thr = Math.max(thr, ax(m.throttle)); brk = Math.max(brk, ax(m.brake));
@@ -38,7 +49,7 @@ export class Input {
       if (p.mapping !== 'standard') continue;
       const x = p.axes[0] || 0, a = Math.abs(x); if (a > 0.09) { analog = -Math.sign(x) * ((a - 0.09) / 0.91) ** 1.7; this.device = 'gamepad'; }
       thr = Math.max(thr, p.buttons[7]?.value ?? 0); brk = Math.max(brk, p.buttons[6]?.value ?? 0); if (p.buttons[1]?.pressed) hand = 1;
-      if (edge(5) || edge(0)) out.up = true; if (edge(4) || edge(2)) out.down = true; if (edge(3)) this.pressed.add('KeyC'); if (edge(9)) this.pressed.add('Escape'); if (edge(8)) this.pressed.add('KeyR');
+      if (edge(5) || edge(0)) out.up = true; if (edge(4) || edge(2)) out.down = true;
       this.pad = p;
     }
     // No Ctrl or Shift here: Ctrl+W closes the tab, and tapping Shift opens Sticky Keys on Windows.
