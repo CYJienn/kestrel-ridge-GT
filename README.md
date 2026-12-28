@@ -59,7 +59,7 @@ To pit, take the lane on the right before the main straight and stop in your box
 - `src/render/`: sky, ground, scenery, cars, live reflections, effects and cameras. `maps.js` bakes the surface maps, `water.js` has rain, puddles and the road mirror, `shadows.js` soft shadows and light through leaves, and `fire.js` the exhaust flames. `model.js` turns the donor car into a GT racer and `car.js` paints it.
 - `public/`: the car model and the sky photograph.
 - `src/ui/`: HUD, menus and styles.
-- `src/audio.js`, `src/input.js`, `src/main.js`: sound, controls and the main loop.
+- `src/audio.js`, `src/input.js`, `src/records.js`, `src/main.js`: sound, controls, saved best laps and the main loop.
 
 ## Credits
 

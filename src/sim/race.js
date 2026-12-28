@@ -157,6 +157,7 @@ export class Race {
     let ds = s - e.prevS;
     if (ds > T.L / 2) ds -= T.L; else if (ds < -T.L / 2) ds += T.L;
     e.progress += ds; e.prevS = s;
+    if (e.done) return; // Cars keep driving after the flag, but nothing they do counts.
 
     // Sector and lap gates are only counted in order, going forwards.
     if (e.gate < 2 && e.lap > 0 && s > T.sectors[e.gate] && s < T.sectors[e.gate] + 60) {

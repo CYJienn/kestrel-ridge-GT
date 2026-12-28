@@ -25,8 +25,9 @@ import { Sound } from './audio.js';
 import { Input } from './input.js';
 import { Hud, fmt } from './ui/hud.js';
 import { Screens, loadSettings, saveSettings } from './ui/screens.js';
+import { loadBest, saveBest } from './records.js';
 
-const WET = { dry: 0, damp: 0.5, wet: 1, rain: 0.8 }, RAIN = { rain: 0.7 }, BEST = 'krgt.best';
+const WET = { dry: 0, damp: 0.5, wet: 1, rain: 0.8 }, RAIN = { rain: 0.7 };
 // Runs on linear HDR light, just before the ACES filmic curve in OutputPass.
 const GRADE = {
   uniforms: { tDiffuse: { value: null }, uBlur: { value: 0 }, uTime: { value: 0 }, uC: { value: new THREE.Vector2(0.5, 0.55) } },
@@ -94,7 +95,7 @@ class Game {
   start() {
     this.sound.start(); const s = this.s; this.screens.close(); this.setRace({ mode: s.mode, laps: s.laps, rivals: s.rivals, level: s.level, wear: s.wear, seed: (Math.random() * 1e6) | 0 });
     this.applyAids(); this.state = 'drive'; this.hud.show(true); this.hud.rows.length = 0; document.getElementById('tower').replaceChildren(); this.hud.secState = ['', '', '']; this.hud.sec.forEach((q) => (q.className = '')); this.view = s.view; this.input.capture = true; this.input.steer = 0; this.input.pressed.clear();
-    this.tele = { cur: [], last: null, best: null, laps: [] }; this.ref = null; try { const b = JSON.parse(localStorage.getItem(BEST) || 'null'); if (b && b.w === s.weather) { this.ref = b; } } catch { /* ignore */ }
+    this.tele = { cur: [], last: null, best: null, laps: [] }; this.ref = null; try { this.ref = loadBest(s.weather); } catch { /* private mode */ }
     this.finishT = 0; document.getElementById('view').focus({ preventScroll: true }); this.hud.hint(s.mode === 'race' ? 'Hold the brake. Go when the red lights go out.' : ''); setTimeout(() => this.hud.hint(''), 7000);
   }
   pause() { if (this.state !== 'drive') return; this.state = 'paused'; this.input.capture = false; this.screens.pause({ trace: this.tele.last ? { last: this.tele.last, best: this.tele.best, L: this.track.L } : null }); }
@@ -152,7 +153,7 @@ class Game {
     const T = this.tele, H = this.hud, lap = { t: e.t, valid: e.valid, w: this.s.weather, rows: T.cur }; H.sector(2, 'slow'); const me = e.entry;
     H.sector(2, me.sectors[2] <= Math.min(...this.race.entries.map((q) => q.bestSectors[2])) + 1e-6 ? 'best' : me.sectors[2] <= me.bestSectors[2] + 1e-6 ? 'good' : 'slow');
     T.last = lap; T.laps.push(lap); if (e.valid && (!T.best || e.t < T.best.t)) T.best = lap; H.note(e.valid ? `${fmt(e.t)}${e.pb ? ', your best' : ''}` : `${fmt(e.t)}, not counted`, e.valid ? (e.pb ? 'best' : '') : 'warn', 3600);
-    if (e.valid && (!this.ref || e.t < this.ref.t)) { this.ref = { t: e.t, w: lap.w, rows: lap.rows.map(({ s, t }) => ({ s: Math.round(s * 10) / 10, t: Math.round(t * 1000) / 1000 })) }; try { localStorage.setItem(BEST, JSON.stringify(this.ref)); } catch { /* full */ } }
+    if (e.valid && (!this.ref || e.t < this.ref.t)) { this.ref = { t: e.t, w: lap.w, rows: lap.rows.map(({ s, t }) => ({ s: Math.round(s * 10) / 10, t: Math.round(t * 1000) / 1000 })) }; try { saveBest(this.ref); } catch { /* full */ } }
   }
 
   /** 20 Hz log of the player's car, one list per lap. */

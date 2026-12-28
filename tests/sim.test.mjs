@@ -52,6 +52,15 @@ test('the same seed gives the same race', () => {
   assert.equal(go(), go());
 });
 
+test('driving on after the flag leaves the results alone', () => {
+  const r = new Race(track, { mode: 'race', rivals: 3, laps: 1, level: 'pro', seed: 9, aiPlayer: true }); let flag = null, late = 0;
+  for (let i = 0; i < 120 * 260; i++) {
+    r.step(DT); for (const q of r.drain()) if (flag && ['lap', 'sector'].includes(q.type)) late++;
+    if (!flag && r.entries.every((e) => e.done)) flag = r.entries.map((e) => [e.best, e.laps.length, ...e.bestSectors]);
+  }
+  assert.ok(flag, 'the race should finish'); assert.equal(late, 0); assert.deepEqual(r.entries.map((e) => [e.best, e.laps.length, ...e.bestSectors]), flag);
+});
+
 test('a pro rival laps cleanly and faster than a rookie', () => {
   const lap = (skill) => { const r = new Race(track, { mode: 'practice', laps: 3, seed: 5 }), e = r.playerEntry; e.driver = new Driver(e.car, track, { skill, aggression: 0.5, consistency: 0.95, seed: 1 }); e.driver.box = e.box; let hits = 0; for (let i = 0; i < 120 * 130 && !e.laps.length; i++) { r.step(DT); for (const q of r.drain()) if (q.type === 'hit') hits++; } assert.ok(finite(e.car)); assert.equal(hits, 0); return e.laps[0]?.t ?? Infinity; };
   const pro = lap(0.945), rookie = lap(0.86); assert.ok(pro < rookie && rookie < 125, `pro ${pro}, rookie ${rookie}`);
