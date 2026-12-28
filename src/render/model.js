@@ -41,6 +41,25 @@ export function simplify(geo, cell, lvl = null, min = 0) {
   return out.build();
 }
 
+/**
+ * The sharp edges of a mesh, each with the facing of the two surfaces that meet there. Real edges are slightly
+ * rounded and always catch some light; `car.js` draws that as a thin line.
+ */
+export function sharpEdges(geo, tags, limit = 0.8) {
+  const P = geo.attributes.position, A = geo.attributes.aP, ix = geo.index.array, id = new Map(), at = new Uint32Array(P.count), map = new Map();
+  for (let i = 0; i < P.count; i++) { const k = `${Math.round(P.getX(i) * 2500)},${Math.round(P.getY(i) * 2500)},${Math.round(P.getZ(i) * 2500)}`; let q = id.get(k); if (q === undefined) id.set(k, (q = i)); at[i] = q; }
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), pos = [], n1 = [], n2 = [], side = [], idx = [];
+  for (let i = 0; i < ix.length; i += 3) {
+    if (!tags.has(A.getX(ix[i]))) continue; a.fromBufferAttribute(P, ix[i]); b.fromBufferAttribute(P, ix[i + 1]).sub(a); c.fromBufferAttribute(P, ix[i + 2]).sub(a); const n = b.clone().cross(c); if (n.lengthSq() < 1e-14) continue; n.normalize();
+    for (let e = 0; e < 3; e++) { const u = at[ix[i + e]], v = at[ix[i + ((e + 1) % 3)]]; if (u === v) continue; const k = u < v ? u * 4194304 + v : v * 4194304 + u, o = map.get(k); if (!o) map.set(k, [n, null, 1]); else { if (o[2]++ === 1) o[1] = n; } }
+  }
+  for (const [k, [p, q, m]] of map) {
+    if (m !== 2 || p.dot(q) > limit || p.dot(q) < -0.98) continue; const u = Math.floor(k / 4194304), v = k % 4194304; a.fromBufferAttribute(P, u); b.fromBufferAttribute(P, v); if (a.distanceToSquared(b) < 9e-6) continue;
+    const o = pos.length / 3; for (const [x, y, s, d] of [[a, b, 1, 1], [a, b, -1, 1], [b, a, 1, -1], [b, a, -1, -1]]) { pos.push(x.x, x.y, x.z); side.push((y.x - x.x) * d, (y.y - x.y) * d, (y.z - x.z) * d, s); n1.push(p.x, p.y, p.z); n2.push(q.x, q.y, q.z); } idx.push(o, o + 1, o + 2, o + 2, o + 1, o + 3);
+  }
+  const g = new THREE.BufferGeometry(), f = (n, v, s) => g.setAttribute(n, new THREE.Float32BufferAttribute(v, s)); f('position', pos, 3); f('aDir', side, 4); f('aN1', n1, 3); f('aN2', n2, 3); g.setIndex(idx); g.computeBoundingSphere(); return g;
+}
+
 const box = (w, h, d, x, y, z, rx = 0, ry = 0, rz = 0) => new THREE.BoxGeometry(w, h, d).rotateX(rx).rotateY(ry).rotateZ(rz).translate(x, y, z);
 const tube = (pts, r, n = 20) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), n, r, 8);
 const plate = (pts, t) => { const s = new THREE.Shape(); pts.forEach(([a, b], i) => (i ? s.lineTo(a, b) : s.moveTo(a, b))); s.closePath(); return new THREE.ExtrudeGeometry(s, { depth: t, bevelEnabled: false }); };
@@ -119,5 +138,6 @@ export async function loadCarModel(quality = 'high', url = `${import.meta.env.BA
   both.lvl = [...body.lvl, ...glass.lvl];
   const rims = rim.build(), mid = simplify(full, 0.021, body.lvl, 1), far = simplify(both.build(), 0.066, both.lvl, 2), c = cal.build(); c.computeBoundingBox(); const mc = c.boundingBox.getCenter(new THREE.Vector3());
   scene.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); for (const v of Object.values(o.material)) if (v?.isTexture) v.dispose(); o.material.dispose(); } });
-  return { near: quality === 'low' ? mid : full, mid, far, glass: pane, rim: quality === 'low' ? simplify(rims, 0.008) : rims, rimFar: simplify(rims, 0.022), disc: disc.build(), caliper: c, calAngle: Math.atan2(mc.z, mc.y) };
+  const edges = sharpEdges(full, new Set([TAG.paint, TAG.trim, TAG.carbon, TAG.plate]));
+  return { edges, near: quality === 'low' ? mid : full, mid, far, glass: pane, rim: quality === 'low' ? simplify(rims, 0.008) : rims, rimFar: simplify(rims, 0.022), disc: disc.build(), caliper: c, calAngle: Math.atan2(mc.z, mc.y) };
 }

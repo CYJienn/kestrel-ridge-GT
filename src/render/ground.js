@@ -1,14 +1,17 @@
 import * as THREE from 'three';
+import { WATER, WATER_GLSL, MIRROR_GLSL } from './water.js';
 
 const mod = (a, n) => ((a % n) + n) % n;
 
 const SHADE = /* glsl */ `
-  uniform sampler2D uNoise; uniform float uLen, uWet, uPitWall;
+  uniform sampler2D uNoise, uFine, uMacro; uniform float uLen, uWet, uPitWall;
+  ${WATER_GLSL}
+  ${MIRROR_GLSL}
   varying vec3 vW;
   #ifdef TRACK
   varying vec4 vA, vB; varying vec2 vC;
   #endif
-  float gRough = .95; vec3 gBump = vec3(0.); float gSpec = 1.;
+  float gRough = .95; vec3 gBump = vec3(0.); float gSpec = 1., gFilm = 0., gPool = 0., gH = .5, gStain = .5;
   vec4 N(vec2 p){ return texture2D(uNoise, p); }
   float band(float x, float a, float b, float w){ return smoothstep(a - w, a + w, x) * (1. - smoothstep(b - w, b + w, x)); }
   vec3 grass(vec2 p){
@@ -19,12 +22,22 @@ const SHADE = /* glsl */ `
     gBump = vec3(c.r - .5, 0., N(p * .71 + .37).r - .5) * .75; gRough = .96; gSpec = .35;
     return g;
   }
+  // Two copies of the asphalt, turned and scaled differently, trade places so no repeat shows.
+  const mat2 TURN = mat2(.8, .6, -.6, .8);
+  vec4 asphalt(vec2 p){
+    vec4 a = texture2D(uFine, p * .5), b = texture2D(uFine, TURN * p * .43 + .37); a.xy = a.xy * 2. - 1.; b.xy = (b.xy * 2. - 1.) * TURN;
+    return mix(a, b, smoothstep(.44, .56, N(p * .13).g));
+  }
+  // Crushed stone in bitumen: colour, normal map and roughness map.
   vec3 tarmac(vec2 p, float tone){
-    vec4 a = N(p * .017), b = N(p * .19), c = N(p * 1.9);
-    vec3 g = vec3(.074, .0755, .079) * tone * (.82 + .3 * a.g) * (.86 + .24 * b.r);
-    g *= .74 + .52 * c.b; gRough = .9 - .1 * c.b;
-    gBump = vec3(c.b - N(p * 1.9 + vec2(.004, 0.)).b, 0., c.b - N(p * 1.9 + vec2(0., .004)).b) * .9 + vec3(c.r - .5, 0., b.r - .5) * .1;
-    gSpec = .8;
+    vec4 f = asphalt(p), m = texture2D(uMacro, p / 16.), q = texture2D(uMacro, TURN * p / 47. + .21);
+    float top = clamp(f.z * 1.55 - .12, 0., 1.), wear = mix(m.a, q.a, .5); gH = f.z; gStain = wear;
+    vec3 stone = mix(vec3(.072, .072, .074), vec3(.17, .16, .146), f.w * f.w), g = mix(vec3(.024, .024, .026), stone, top * (.62 + .5 * wear));
+    g *= tone * (.74 + .52 * wear);
+    float crack = m.b * smoothstep(.5, .6, q.a); g = mix(g, vec3(.011), crack * .85);
+    // Stone tops are worn smooth, the bitumen between them scatters light.
+    gRough = clamp(.97 - .2 * top - .1 * (1. - wear) + .1 * crack, 0., 1.); gSpec = .9;
+    gBump = vec3(f.x, 0., f.y) * 1.15 + vec3(m.r - .5, 0., m.g - .5) * .33;
     return g;
   }
   vec3 ground(){
@@ -57,21 +70,24 @@ const SHADE = /* glsl */ `
     }
     if (past < w) {
       vec3 t = tarmac(p, 1.);
-      // Paving joints and repaired patches
-      float seam = band(abs(d + .3 * sin(s * .004)), 0., .035, w);
-      t *= 1. - .3 * seam; float cellS = floor(s / 61.), h = fract(sin(cellS * 91.7) * 437.);
-      if (h > .72) t *= mix(1., .82, band(fract(s / 61.), .2, .2 + h * .5, .002) * band(d * sign(h - .86), .4, hw - .6, w));
+      // Paver lanes meet in sealed joints; older sections have been cut out and relaid.
+      float cellS = floor(s / 61.), h = fract(sin(cellS * 91.7) * 437.), fs = fract(s / 61.) * 61., wob = (N(vec2(s * .05, .3)).g - .5) * .16;
+      if (h > .62) { float in1 = band(fs, 9., 14. + h * 30., .02) * band(d * sign(h - .82), .35, hw - .7, w), edge = max(in1 - band(fs, 9.09, 13.91 + h * 30., .02) * band(d * sign(h - .82), .44, hw - .79, w), 0.); t *= mix(1., .72 + .1 * h, in1); t = mix(t, vec3(.012), edge * .9); gRough = mix(gRough, .66, edge); gBump *= 1. - .7 * edge; }
+      float seam = max(band(abs(d + wob), 0., .022, w), band(abs(fs - .5 - (N(vec2(d * .11, cellS * .37)).g - .5) * .2), 0., .02, max(fwidth(s), .004)) * step(.3, h)) * smoothstep(.25, .5, N(vec2(s * .02, d * .1)).g + .15);
+      t = mix(t, vec3(.012), seam * .88); gRough = mix(gRough, .66, seam); gBump *= 1. - .75 * seam;
+      // Drips of oil and coolant
+      float oil = smoothstep(.74, .9, N(p * .31).g + .12 * N(p * 2.3).r) * exp(-off * off / 9.); t *= 1. - .45 * oil; gRough -= .08 * oil;
       // Rubber laid on the racing line, heavier in braking zones
       float streak = .55 + .75 * N(vec2(d * .21, s * .004)).a;
       float rub = exp(-off * off / 3.6) * streak * (.62 + .5 * vB.w);
       float twin = (exp(-pow(abs(off) - .8, 2.) / .06)) * vB.w * N(vec2(d * .4, s * .011)).a * 1.1;
-      t *= 1. - clamp(rub * .5 + twin * .36, 0., .74); gRough -= .2 * rub;
+      float lay = clamp(rub * .5 + twin * .36, 0., .74); t = mix(t, vec3(.0135), lay * (.72 + .42 * gH)); gRough -= .26 * lay; gBump *= 1. - .45 * lay;
       // Marbles off line
       float mb = smoothstep(3., 5.4, abs(off)) * smoothstep(.72, .92, N(p * 1.1).r + .2 * N(p * .3).g);
       t = mix(t, vec3(.02), mb * .35);
       // Painted edge lines
       float line = band(ad, hw - .17, hw - .02, w) * (.72 + .3 * N(p * .8).r);
-      t = mix(t, vec3(.62), line);
+      float worn = smoothstep(-.1, .5, gH + .55 - .3 * N(p * .8).r); line *= .55 + .45 * worn; t = mix(t, vec3(.6), line); gRough = mix(gRough, .55, line); gBump *= 1. - .4 * line;
       // Start line and grid slots
       float se = s > uLen * .5 ? s - uLen : s;
       if (abs(se) < 160.) {
@@ -91,9 +107,12 @@ const SHADE = /* glsl */ `
       c *= 1. - .5 * exp(-past * 3.2) * .8; float rib = sin(s * 9.);
       col = mix(col, c, on); if (on > .5) { gBump = vec3(0.); gRough = .62; gSpec = .8; col *= .86 + .14 * rib; }
     }
-    if (damp > .01 && (past < 0. || pit > .5)) {
-      float wet = smoothstep(.15, .8, damp + (N(p * .16).g - .5) * .5);
-      col *= mix(1., .46, wet); gRough = mix(gRough, .13, wet); gBump *= 1. - .88 * wet; gSpec = 1.;
+    if (damp > .01) {
+      // Water darkens the road, then fills it from the lowest gaps between the stones upwards.
+      float soak = damp + (N(p * .16).g - .5) * .4, lvl = damp * .62 + (N(p * vec2(.041, .033)).g - .5) * 1.5 + (gStain - .5) * .55 + (.45 - gH) * .12, hard = past < 0. || pit > .5 ? 1. : curb > .5 && past < 1.25 ? .7 : 0.;
+      gFilm = smoothstep(.1, .55, soak) * hard; gPool = smoothstep(.62, .74, lvl) * hard * step(past, 0.) * smoothstep(.1, .5, damp);
+      col *= mix(1., .5, gFilm) * mix(1., .8, gPool); gRough = mix(mix(gRough, .3 - .1 * gH, gFilm), .035, gPool); gBump *= (1. - .62 * gFilm) * (1. - gPool); gSpec = mix(gSpec, 1., gFilm);
+      float near = 1. / (1. + dot(vViewPosition, vViewPosition) * .004); if (uRain > 0. && near > .06) { vec2 r = rings(p) * near * uRain * (.06 * gFilm + .16 * gPool); gBump += vec3(r.x, 0., r.y); }
     }
     return col;
   #endif
@@ -103,7 +122,7 @@ export function groundMaterial(noise, track, isTrack) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
   m.defines = { ...m.defines, ...(isTrack ? { TRACK: 1 } : {}) };
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { uNoise: { value: noise }, uLen: { value: track.L }, uWet: { value: track.wet }, uPitWall: { value: track.pit.wallOffset } });
+    Object.assign(s.uniforms, WATER, { uNoise: { value: noise }, uLen: { value: track.L }, uWet: { value: track.wet }, uPitWall: { value: track.pit.wallOffset } });
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vW;\n${isTrack ? 'attribute vec4 aA, aB; attribute vec2 aC; varying vec4 vA, vB; varying vec2 vC;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvW = (modelMatrix * vec4(position, 1.)).xyz;${isTrack ? 'vA = aA; vB = aB; vC = aC;' : ''}`);
@@ -111,12 +130,20 @@ export function groundMaterial(noise, track, isTrack) {
       .replace('#include <common>', `#include <common>\n${SHADE}`)
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = clamp(ground(), 0., 1.);')
       .replace('#include <opaque_fragment>', 'outgoingLight = clamp(outgoingLight, vec3(0.), vec3(16.));\n#include <opaque_fragment>')
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(gRough, .05, 1.);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(gRough + length(vViewPosition) * .0004 * gFilm, .03, 1.);')
       .replace('#include <normal_fragment_maps>', `float bf = 1. / (1. + length(vViewPosition) * .045);
         normal = normalize(normal + (viewMatrix * vec4(gBump * bf, 0.)).xyz);`)
-      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= gSpec;');
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= gSpec;')
+      .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+        #ifdef TRACK
+        if (gFilm > .01) { vec3 rw = inverseTransformDirection(reflect(-geometryViewDir, geometryNormal), viewMatrix); rw.y = abs(rw.y) + .004; radiance = mix(radiance, mirror(rw, material.roughness, radiance), gFilm); }
+        #endif`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        #if defined(TRACK) && NUM_DIR_LIGHTS > 0
+        if (gPool > .01) reflectedLight.directDiffuse += directLight.color * diffuseColor.rgb * (caustic(vW.xz * 1.5) * (.05 + 1.2 * smoothstep(.35, .7, N(vW.xz * .21).g)) - .06) * gPool * saturate(dot(geometryViewDir, normalize(vNormal)) * 2.2) / (1. + dot(vViewPosition, vViewPosition) * .0012);
+        #endif`);
   };
-  m.customProgramCacheKey = () => (isTrack ? 'ground-track' : 'ground-wild');
+  m.customProgramCacheKey = () => (isTrack ? 'ground-track-2' : 'ground-wild-2');
   return m;
 }
 

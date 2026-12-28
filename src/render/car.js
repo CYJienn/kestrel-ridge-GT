@@ -3,14 +3,22 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { canvas, SPONSORS } from './textures.js';
 import { TAG } from './model.js';
 import { GT_SPEC as S } from '../sim/vehicle.js';
+import { WATER, WATER_GLSL } from './water.js';
 
 const G = S.cgH, FONT = '"Barlow Condensed","Arial Narrow",Arial';
 const box = (w, h, d, x, y, z, rx = 0, ry = 0, rz = 0) => new THREE.BoxGeometry(w, h, d).rotateX(rx).rotateY(ry).rotateZ(rz).translate(x, y, z);
 const tube = (pts, r) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), 28, r, 12);
 
 const PAINT = /* glsl */ `
-  uniform vec3 uA, uB, uC; uniform float uStyle, uBrake, uHead, uCock, uRev, uDirt; uniform sampler2D uNum;
-  varying vec3 vL, vNL; varying vec4 vC, vP;
+  uniform vec3 uA, uB, uC; uniform mat4 uTurn; uniform float uStyle, uBrake, uHead, uCock, uRev, uDirt; uniform sampler2D uNum; uniform vec3 uSunW, uSunC, uSkyC;
+  varying vec3 vL, vNL, vWP; varying vec4 vC, vP; ${WATER_GLSL}
+  // Rain beads up on wax: rounded drops on level panels, stretched trails on steep ones.
+  vec3 beads(vec3 p){
+    float keep = 1. - smoothstep(.1, .42, length(fwidth(p)) * 150.); if (uRain <= 0. || keep <= 0.) return vec3(0.);
+    float up = abs(vNL.y); vec2 q = up > .55 ? p.xz : abs(vNL.x) > abs(vNL.z) ? p.zy : p.xy; vec2 s = vec2(0.); 
+    for (int i = 0; i < 2; i++) { vec2 k = q * (i == 0 ? 74. : 150.) * (up > .55 ? vec2(1.) : vec2(1., .55)), c = floor(k); vec3 h = fract(sin(vec3(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)), dot(c, vec2(113.5, 71.9)))) * 43758.5453); vec2 d = k - c - .3 - .4 * h.xy; float r = .12 + .2 * h.z, l = length(d); if (h.z > .36 && l < r) s += d / r * (.5 + .6 * l / r); }
+    s *= keep * uRain; return up > .55 ? vec3(s.x, 0., s.y) : abs(vNL.x) > abs(vNL.z) ? vec3(0., s.y, s.x) : vec3(s, 0.);
+  }
   float cRough = .3, cMetal = .0, cCoat = 1., cFlake = 0., cSpec = 1.; vec3 cGlow = vec3(0.);
   float bnd(float x, float a, float b){ float w = fwidth(x) * .8 + 1e-4; return smoothstep(a - w, a + w, x) * (1. - smoothstep(b - w, b + w, x)); }
   float rect(vec2 p, vec2 a, vec2 b){ return bnd(p.x, a.x, b.x) * bnd(p.y, a.y, b.y); }
@@ -26,7 +34,7 @@ const PAINT = /* glsl */ `
     cRough = vP.y; cMetal = vP.z; cCoat = vP.w; vec3 col = vC.rgb;
     if (uCock > .5 && tag == 10.) discard;
     if (tag == 3.) { cGlow = vec3(.75, .87, 1.) * (2.6 + 9. * uHead); return vec3(.02); }
-    if (tag == 4.) { cGlow = vec3(1., .015, .01) * (.55 + 4.5 * uBrake); return vec3(.05, .002, .002); }
+    if (tag == 4.) { cGlow = vec3(1., .006, .004) * (.5 + 2.1 * uBrake); return vec3(.05, .002, .002); }
     if (tag == 5.) { cGlow = vec3(.5, .16, 0.) * .25; return vec3(.03, .012, 0.); }
     if (tag == 6.) { cRough = .95; cSpec = .4; vec2 w = p.zy * 420.; float f = 1. - smoothstep(.3, .9, max(fwidth(w.x), fwidth(w.y))); return vec3(.011) * (1. + f * .5 * sin(w.x) * sin(w.y)); }
     if (uCock > .5 && tag == 0. && ax < .14 && p.y > .47 && p.y < .67 && p.z > .84 && p.z < 1.02) discard;
@@ -59,7 +67,7 @@ const PAINT = /* glsl */ `
         float e = max(dot(c, normalize(r)), c.x), fd = 1. - smoothstep(.2, .7, fwidth(h.x)), wall = mix(.35, smoothstep(.4, .45, e), fd);
         col = mix(col, vec3(.004 + .02 * wall), v); cRough = mix(cRough, .55, v); cMetal *= 1. - v; cCoat *= 1. - v; cFlake *= 1. - v;
         float bar = rect(vec2(ax, p.y), vec2(.42, .655), vec2(.735, .685)) + rect(vec2(ax, p.y), vec2(.7, .54), vec2(.735, .655));
-        cGlow = min(bar, 1.) * vec3(1., .015, .01) * (.5 + 5.5 * uBrake); col = mix(col, vec3(.12, .003, .003), min(bar, 1.));
+        cGlow = min(bar, 1.) * vec3(1., .006, .004) * (.45 + 2.3 * uBrake); col = mix(col, vec3(.12, .003, .003), min(bar, 1.));
         float rain = rect(vec2(ax, p.y), vec2(-.1, .545), vec2(.05, .6)); cGlow += rain * mix(vec3(.45, .01, .01), vec3(3.), uRev);
       }
     }
@@ -105,24 +113,41 @@ export class CarFleet {
     const aoTex = own(canvas(128, 256, (g, w, h) => { const im = g.createImageData(w, h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const u = Math.max(0, Math.abs(x / w - 0.5) * 2 - 0.55) / 0.45, v = Math.max(0, Math.abs(y / h - 0.5) * 2 - 0.68) / 0.32, d = Math.min(1, Math.hypot(u, v)); im.data[(y * w + x) * 4 + 3] = 235 * (1 - d) ** 1.6; } g.putImageData(im, 0, 0); }));
     const ao = own(new THREE.MeshBasicMaterial({ map: aoTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, toneMapped: false })), aoGeo = own(new THREE.PlaneGeometry(2.7, 5.3).rotateX(-Math.PI / 2));
     const ghost = own(new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+    // Light caught by every sharp edge. Lines are two millimetres wide, but never thinner than a pixel.
+    const edgeMat = own(new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2, uniforms: { ...WATER, uPx: (this.px = { value: 0.001 }) },
+      vertexShader: `attribute vec4 aDir; attribute vec3 aN1, aN2; varying vec3 vA, vB, vE, vV; varying float vS, vK; uniform float uPx;
+        void main(){ mat3 m = mat3(modelMatrix); vec4 w = modelMatrix * vec4(position, 1.); vA = m * aN1; vB = m * aN2; vE = normalize(m * aDir.xyz); vV = cameraPosition - w.xyz; float d = length(vV), wide = max(.0011, uPx * d * .75); vK = min(1., .0022 / (uPx * d)) * (1. - smoothstep(18., 34., d)); vS = aDir.w;
+          w.xyz += normalize(cross(vE, vV)) * wide * aDir.w + normalize(vV) * .002; gl_Position = projectionMatrix * viewMatrix * w; }`,
+      fragmentShader: `varying vec3 vA, vB, vE, vV; varying float vS, vK; uniform vec3 uSunW, uSunC, uSkyC; float sat(float x){ return clamp(x, 0., 1.); }
+        void main(){ vec3 v = normalize(vV), h = normalize(v + uSunW), n = normalize(vA + vB), e = normalize(vE); float a = dot(vA, v), b = dot(vB, v); if (max(a, b) < 0.) discard;
+          float outline = a * b < 0. ? 1. : 0., fres = .04 + .96 * pow(1. - sat(dot(n, v)), 3.), span = smoothstep(0., .1, min(dot(vA, h), dot(vB, h)) + .12), glint = exp(-pow(dot(h, e), 2.) * 70.) * span * step(0., max(dot(vA, uSunW), dot(vB, uSunW)));
+          vec3 c = uSkyC * sat(n.y * .5 + .6) * fres * (.35 + .75 * outline) + uSunC * (glint * .5 + outline * .1 * sat(dot(n, uSunW)) * sat(1. - dot(v, uSunW)));
+          gl_FragColor = vec4(min(c, vec3(5.)) * vK * (1. - vS * vS * .6), 1.); }` }));
     entries.forEach((e, i) => {
       const liv = e.player ? LIVERIES[0] : LIVERIES[1 + ((e.rosterId ?? i) % (LIVERIES.length - 1))];
-      const u = { uA: { value: new THREE.Color(liv.a) }, uB: { value: new THREE.Color(liv.b) }, uC: { value: new THREE.Color(liv.c) }, uStyle: { value: liv.st }, uBrake: { value: 0 }, uHead: { value: 0 }, uCock: { value: 0 }, uRev: { value: 0 }, uDirt: { value: 0 }, uNum: { value: own(numberTexture(e.num, liv, i)) } };
+      const u = { uA: { value: new THREE.Color(liv.a) }, uB: { value: new THREE.Color(liv.b) }, uC: { value: new THREE.Color(liv.c) }, uStyle: { value: liv.st }, uTurn: { value: null }, uBrake: { value: 0 }, uHead: { value: 0 }, uCock: { value: 0 }, uRev: { value: 0 }, uDirt: { value: 0 }, uNum: { value: own(numberTexture(e.num, liv, i)) } };
       const m = own(new THREE.MeshPhysicalMaterial({ color: 0xffffff, clearcoat: 1, clearcoatRoughness: 0.025, roughness: 0.4, metalness: 0.2, side: THREE.DoubleSide }));
       m.onBeforeCompile = (s) => {
-        Object.assign(s.uniforms, u);
-        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aC, aP; varying vec3 vL, vNL; varying vec4 vC, vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvL = position; vNL = normal; vC = aC; vP = aP;');
+        Object.assign(s.uniforms, WATER, u);
+        s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aC, aP; varying vec3 vL, vNL, vWP; varying vec4 vC, vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(position, 1.)).xyz; vL = position; vNL = normal; vC = aC; vP = aP;');
         s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${PAINT}`)
           .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = paint(); if (!gl_FrontFacing && vP.x < 2.5 && vP.x > .5) { diffuseColor.rgb = vec3(.008); cRough = 1.; cCoat = 0.; cMetal = 0.; cFlake = 0.; cGlow = vec3(0.); }')
           .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = cRough;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = cMetal;')
           // Flakes tilt the base coat's normal at random; the lacquer above stays smooth.
           .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
             if (cFlake > .01) { vec3 q = vL * 620.; float fd = 1. - smoothstep(.4, 1.6, length(fwidth(q))); vec3 c = floor(q), h = fract(sin(vec3(dot(c, vec3(127.1, 311.7, 74.7)), dot(c, vec3(269.5, 183.3, 246.1)), dot(c, vec3(113.5, 271.9, 124.6)))) * 43758.5453) - .5; normal = normalize(normal + h * .2 * fd * cFlake); }`)
+          .replace('#include <clearcoat_normal_fragment_begin>', '#include <clearcoat_normal_fragment_begin>\nif (cCoat > .5) { vec3 bd = beads(vL); clearcoatNormal = normalize(clearcoatNormal + (viewMatrix * vec4(mat3(uTurn) * bd, 0.)).xyz); }')
           .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += cGlow;')
           .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat *= cCoat; material.specularColor *= cSpec; material.specularF90 *= cSpec;')
-          .replace('#include <opaque_fragment>', 'outgoingLight = min((outgoingLight - totalEmissiveRadiance) * mix(vC.a, 1., uCock * .55), vec3(4.)) + totalEmissiveRadiance;\n#include <opaque_fragment>');
+          .replace('#include <opaque_fragment>', `{ // Fresnel rim: grazing surfaces pick up the sky, and the sun when it is behind the car.
+            float ndv = saturate(dot(normal, normalize(vViewPosition))), rim = pow(1. - ndv, 6.) * (.35 + .65 * cCoat); vec3 vw = inverseTransformDirection(normalize(vViewPosition), viewMatrix), nw = inverseTransformDirection(normal, viewMatrix);
+            outgoingLight += rim * vC.a * (1. - uCock) * (uSkyC * (.1 + .3 * saturate(nw.y + .35)) + uSunC * .2 * pow(saturate(.5 - .5 * dot(vw, uSunW)), 2.) * saturate(dot(nw, uSunW) + .3));
+            // Sunlight thrown up by the wet road ripples over the lower body.
+            float low = (1. - smoothstep(-.3, .3, vL.y)) * uRain * saturate(.75 - nw.y); if (low > .01) outgoingLight += (diffuseColor.rgb * .75 + .03) * uSunC * caustic((vWP.xz + vWP.y * vec2(.8, .6)) * .8) * low * .2;
+          }
+          outgoingLight = min((outgoingLight - totalEmissiveRadiance) * mix(vC.a, 1., uCock * .55), vec3(4.)) + totalEmissiveRadiance;\n#include <opaque_fragment>`);
       };
-      m.customProgramCacheKey = () => 'gt-paint-3';
+      m.customProgramCacheKey = () => 'gt-paint-4';
       const gl = own(new THREE.MeshPhysicalMaterial({ color: 0x04070a, roughness: 0.015, metalness: 0, transparent: true, opacity: 0.34, depthWrite: false, specularIntensity: 1, ior: 1.52 }));
       gl.onBeforeCompile = (s) => {
         s.uniforms.uNum = u.uNum; s.uniforms.uC = u.uC;
@@ -136,8 +161,8 @@ export class CarFleet {
       };
       gl.customProgramCacheKey = () => 'gt-glass'; if (env) { m.envMap = gl.envMap = env; } m.envMapIntensity = gl.envMapIntensity = env ? 1 : 1.1; this.reflective.push(m, gl);
       const body = new THREE.Mesh(model.near, m), glass = new THREE.Mesh(model.glass, gl), cast = new THREE.Mesh(model.far, ghost); body.receiveShadow = true; glass.renderOrder = 3; cast.castShadow = true;
-      const root = new THREE.Group(), sh = new THREE.Mesh(aoGeo, ao); sh.position.y = -G + 0.03; sh.renderOrder = 1; root.add(body, glass, cast, sh); this.group.add(root);
-      this.cars.push({ e, root, body, glass, cast, u, liv, shadow: sh, pos: new THREE.Vector3(), quat: new THREE.Quaternion(), prev: null });
+      u.uTurn.value = body.matrixWorld; const trace = new THREE.Mesh(model.edges, edgeMat); trace.renderOrder = 2; const root = new THREE.Group(), sh = new THREE.Mesh(aoGeo, ao); sh.position.y = -G + 0.03; sh.renderOrder = 1; root.add(body, glass, cast, sh, trace); this.group.add(root);
+      this.cars.push({ e, root, body, glass, cast, trace, u, liv, shadow: sh, pos: new THREE.Vector3(), quat: new THREE.Quaternion(), prev: null });
     });
 
     const inst = (g, m, cast = false) => { const q = new THREE.InstancedMesh(g, own(m), n * 4); q.frustumCulled = false; q.castShadow = cast; q.receiveShadow = true; q.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.group.add(q); return q; };
@@ -164,7 +189,7 @@ export class CarFleet {
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vHeat; varying vec3 vP;')
         .replace('#include <color_fragment>', `#include <color_fragment>
           float r = length(vP.yz), an = atan(vP.z, vP.y); vec2 h = vec2(fract((an + r * 9.) / 6.28318 * 30.) - .5, fract(r * 62.) - .5); float hole = 1. - smoothstep(.2, .28, length(h * vec2(1.1, 1.))); diffuseColor.rgb *= mix(1., .05, hole * smoothstep(.1, .11, r)) * (.86 + .14 * sin(r * 2600.));`)
-        .replace('#include <emissivemap_fragment>', '{ float hr = length(vP.yz); totalEmissiveRadiance += mix(vec3(.9, .05, .004), vec3(1.7, .3, .03), vHeat) * vHeat * vHeat * smoothstep(.09, .15, hr) * (.65 + .35 * sin(hr * 260.)); }');
+        .replace('#include <emissivemap_fragment>', '{ float hr = length(vP.yz); totalEmissiveRadiance += mix(vec3(.9, .05, .004), vec3(6.5, 1.5, .16), vHeat) * vHeat * vHeat * smoothstep(.09, .15, hr) * (.65 + .35 * sin(hr * 260.)); }');
     };
     const blurGeo = own(new THREE.CircleGeometry(0.262, 48).rotateY(Math.PI / 2).translate(0.128, 0, 0)), fade = (this.fade = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 1)); fade.setUsage(THREE.DynamicDrawUsage); blurGeo.setAttribute('aFade', fade);
     const bm = new THREE.MeshStandardMaterial({ color: 0x232528, metalness: 0.7, roughness: 0.4, transparent: true, depthWrite: false });
@@ -194,7 +219,7 @@ export class CarFleet {
       c.quat.fromArray(P.q).slerp(a4.fromArray(v.q), a);
       c.root.position.copy(c.pos); c.root.quaternion.copy(c.quat);
       const inside = cockpit === c.e, away = cam ? cam.distanceTo(c.pos) : 0, M = this.model;
-      c.body.geometry = away < this.full ? M.near : away < 40 ? M.mid : M.far; c.glass.visible = !inside && away < 46; c.cast.visible = away < 130; c.cast.geometry = away < this.full ? M.mid : M.far;
+      c.body.geometry = away < this.full ? M.near : away < 40 ? M.mid : M.far; c.glass.visible = !inside && away < 46; c.trace.visible = !inside && away < 34; c.cast.visible = away < 130; c.cast.geometry = away < this.full ? M.mid : M.far;
       c.u.uBrake.value += ((v.ctl.brake > 0.04 ? 1 : 0) - c.u.uBrake.value) * 0.5; c.u.uHead.value = head; c.u.uCock.value = inside ? 1 : 0; c.u.uRev.value = v.gear < 0 ? 1 : 0; c.shadow.visible = v.R[4] > 0.8;
       this.M.compose(c.pos, c.quat, this.one); let gy = 0, gf = 0, gl = 0;
       for (let i = 0; i < 4; i++) {

@@ -94,7 +94,7 @@ function periodicCubic(knots, n) {
 }
 
 export class Track {
-  constructor(def, { wet = 0 } = {}) {
+  constructor(def, { wet = 0, rain = 0 } = {}) {
     this.def = def;
     this.name = def.name;
     this.#centreline(def);
@@ -102,12 +102,12 @@ export class Track {
     this.#edges(def);
     this.#terrain();
     this.#racingLine();
-    this.setWet(wet);
+    this.setWet(wet, rain);
     this.sectors = [this.L / 3, (2 * this.L) / 3].map((s) => Math.round(s));
   }
 
-  /** 0 is dry, 1 is fully wet. Braking points and the driving line follow the grip. */
-  setWet(wet) { this.wet = wet; this.buildSpeedProfile({ mu: 1.42 * (1 - 0.2 * wet) }); }
+  /** 0 is dry, 1 is fully wet; `rain` is how hard it is falling. Braking points and the driving line follow the grip. */
+  setWet(wet, rain = 0) { this.wet = wet; this.rain = rain; this.buildSpeedProfile({ mu: 1.42 * (1 - 0.2 * wet) }); }
 
   #centreline(def) {
     let r = resample(filletPolygon(def.corners, def.start), 1);
@@ -297,7 +297,8 @@ export class Track {
     const patch = noise2(s / 23, d / 6 + 40) * 0.7 + noise2(s / 7, d / 2.4) * 0.3;
     const off = d - this.sample(this.lineN, s);
     const dry = 0.42 * Math.exp(-(off * off) / 3.2);
-    return clamp(smooth(0.18, 0.62, patch + this.wet * 0.55 - 0.18) * (1 - dry), 0, 1) * smooth(0, 0.35, this.wet);
+    const damp = clamp(smooth(0.18, 0.62, patch + this.wet * 0.55 - 0.18) * (1 - dry), 0, 1) * smooth(0, 0.35, this.wet);
+    return this.rain ? Math.max(damp, 0.5 + 0.12 * patch) : damp; // falling rain never lets the line dry
   }
 
   /** Full surface lookup under a wheel. Fills `o` in place to avoid garbage. */

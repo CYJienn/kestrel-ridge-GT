@@ -37,6 +37,12 @@ test('ABS keeps the front wheels turning under full braking', () => {
   assert.ok(low > 0.55, `lowest wheel speed ratio ${low.toFixed(2)}`);
 });
 
+test('falling rain keeps the racing line wet', () => {
+  const wet = new Track(KESTREL_RIDGE, { wet: 0.8 }), rain = new Track(KESTREL_RIDGE, { wet: 0.8, rain: 0.7 }); let dried = 0;
+  for (let s = 0; s < rain.L; s += 25) { const d = rain.sample(rain.lineN, s), q = rain.dampAt(s, d); assert.ok(q >= 0.5 && q <= 1, `damp ${q} at ${s}`); if (wet.dampAt(s, d) < 0.5) dried++; }
+  assert.ok(dried > 0, 'without rain the line should dry in places');
+});
+
 test('a wet track is slower than a dry one', () => {
   const dry = track.idealLap, wet = new Track(KESTREL_RIDGE, { wet: 1 }); assert.ok(wet.idealLap > dry + 3, `${wet.idealLap} vs ${dry}`);
 });

@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 
 export const TIMES = {
-  midday: { label: 'Midday', az: 2.35, el: 0.82, sun: [1, 0.95, 0.86], power: 4.6, zenith: [0.06, 0.19, 0.52], horizon: [0.4, 0.56, 0.74], cloud: 0.46, cloudCol: [1, 1, 1], photo: true, env: 0.62, fog: 0.00017, exposure: 0.84 },
-  golden: { label: 'Golden hour', az: 2.15, el: 0.2, sun: [1, 0.64, 0.33], power: 4.0, zenith: [0.1, 0.19, 0.42], horizon: [0.9, 0.58, 0.34], cloud: 0.4, cloudCol: [1, 0.8, 0.66], env: 0.6, fog: 0.00024, exposure: 0.98 },
-  overcast: { label: 'Overcast', az: 1.9, el: 0.75, sun: [0.9, 0.95, 1], power: 0.85, zenith: [0.33, 0.38, 0.44], horizon: [0.56, 0.6, 0.64], cloud: 0.95, cloudCol: [0.72, 0.76, 0.8], env: 1.0, fog: 0.0005, exposure: 0.86 },
+  midday: { label: 'Midday', az: 2.35, el: 0.82, sun: [1, 0.95, 0.86], power: 4.6, zenith: [0.06, 0.19, 0.52], horizon: [0.4, 0.56, 0.74], cloud: 0.46, cloudCol: [1, 1, 1], photo: true, env: 0.62, fog: 0.00017, exposure: 0.84, soft: 0.024 },
+  golden: { label: 'Golden hour', az: 2.15, el: 0.2, sun: [1, 0.64, 0.33], power: 4.0, zenith: [0.1, 0.19, 0.42], horizon: [0.9, 0.58, 0.34], cloud: 0.4, cloudCol: [1, 0.8, 0.66], env: 0.6, fog: 0.00024, exposure: 0.98, soft: 0.03 },
+  overcast: { label: 'Overcast', az: 1.9, el: 0.75, sun: [0.9, 0.95, 1], power: 0.85, zenith: [0.33, 0.38, 0.44], horizon: [0.56, 0.6, 0.64], cloud: 0.95, cloudCol: [0.72, 0.76, 0.8], env: 1.0, fog: 0.0005, exposure: 0.86, soft: 0.11 },
 };
 
 // The photographed sky (Poly Haven, CC0) is turned so its sun matches the light in the scene.
@@ -15,24 +15,25 @@ export async function loadPhotoSky(url = `${import.meta.env.BASE_URL}sky/day.hdr
   t.userData.horizon = row(0.485); t.userData.zenith = row(0.1); return t;
 }
 
-export function createSky(renderer, scene, time, noise, photo = null) {
-  const P = { ...(TIMES[time] ?? TIMES.midday) }; if (!P.photo) photo = null; if (photo) P.horizon = photo.userData.horizon.map((v) => v * PHOTO_GAIN);
+export function createSky(renderer, scene, time, noise, photo = null, rain = 0) {
+  const P = { ...(TIMES[time] ?? TIMES.midday) }; if (rain) { P.power *= 1 - 0.2 * rain; P.fog += 0.00035 * rain; P.exposure *= 1 - 0.06 * rain; P.zenith = P.zenith.map((v, i) => v + ([0.3, 0.34, 0.38][i] - v) * 0.6 * rain); } if (!P.photo) photo = null; if (photo) P.horizon = photo.userData.horizon.map((v) => v * PHOTO_GAIN);
   const dir = new THREE.Vector3(Math.sin(P.az) * Math.cos(P.el), Math.sin(P.el), Math.cos(P.az) * Math.cos(P.el)).normalize();
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: {
       uSun: { value: dir }, uSunCol: { value: new THREE.Vector3(...P.sun) }, uZen: { value: new THREE.Vector3(...P.zenith) }, uHor: { value: new THREE.Vector3(...P.horizon) },
-      uCloud: { value: P.cloud }, uCloudCol: { value: new THREE.Vector3(...P.cloudCol) }, uNoise: { value: noise }, uTime: { value: 0 }, uDisc: { value: 1 }, uGround: { value: 0 }, uPhoto: { value: photo }, uUse: { value: photo ? PHOTO_GAIN : 0 }, uTurn: { value: PHOTO_SUN - (Math.PI / 2 - P.az) },
+      uCloud: { value: P.cloud }, uCloudCol: { value: new THREE.Vector3(...P.cloudCol) }, uNoise: { value: noise }, uTime: { value: 0 }, uDisc: { value: 1 }, uGround: { value: 0 }, uPhoto: { value: photo }, uUse: { value: photo ? PHOTO_GAIN : 0 }, uRainy: { value: rain }, uTurn: { value: PHOTO_SUN - (Math.PI / 2 - P.az) },
     },
     vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * mat4(mat3(modelViewMatrix)) * vec4(position, 1.); gl_Position = p.xyww; }',
     fragmentShader: `
-      varying vec3 vD; uniform vec3 uSun, uSunCol, uZen, uHor, uCloudCol; uniform float uCloud, uTime, uDisc, uGround, uUse, uTurn; uniform sampler2D uNoise, uPhoto;
+      varying vec3 vD; uniform vec3 uSun, uSunCol, uZen, uHor, uCloudCol; uniform float uCloud, uTime, uDisc, uGround, uUse, uTurn, uRainy; uniform sampler2D uNoise, uPhoto;
       float fbm(vec2 p){ return texture2D(uNoise, p).g * .56 + texture2D(uNoise, p * 2.7 + .31).g * .28 + texture2D(uNoise, p * 7.3 + .7).g * .16; }
       void main(){
         vec3 d = normalize(vD);
         if (uUse > 0.) {
           float e = max(d.y, .012); vec2 uv = vec2(fract((atan(d.z, d.x) + uTurn) / 6.2831853 + .5), asin(clamp(e, -1., 1.)) / 3.14159265 + .5);
           vec3 q = min(textureLod(uPhoto, uv, 0.).rgb, vec3(uDisc > .5 ? 60. : 5.)) * uUse; q = mix(uHor, q, smoothstep(-.01, .06, d.y));
+          float ql = dot(q, vec3(.3, .55, .15)); q = mix(q, mix(vec3(ql), vec3(.46, .5, .54), .45) * vec3(.94, 1., 1.05), uRainy * .8 * (1. - smoothstep(2., 8., ql)));
           if (uGround > .5) q = mix(q, vec3(.075, .085, .05), smoothstep(.02, -.05, d.y));
           gl_FragColor = vec4(q, 1.); return;
         }
@@ -75,6 +76,7 @@ export function createSky(renderer, scene, time, noise, photo = null) {
       const a = Math.round(focus.dot(right) / texel) * texel, b = Math.round(focus.dot(up) / texel) * texel;
       const p = right.multiplyScalar(a).add(up.multiplyScalar(b)).add(dir.clone().multiplyScalar(focus.dot(dir)));
       sun.target.position.copy(p); sun.position.copy(p).addScaledVector(dir, 260);
+      sun.shadow.radius = ((c.far - c.near) * P.soft) / (size * 2); // width of the soft edge per unit of depth
       if (c.right !== size) { c.left = c.bottom = -size; c.right = c.top = size; c.near = 20; c.far = 520; c.updateProjectionMatrix(); }
     },
     dispose() { env.dispose(); },

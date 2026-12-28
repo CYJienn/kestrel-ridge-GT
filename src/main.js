@@ -15,6 +15,10 @@ import { buildWorld } from './render/world.js';
 import { CarFleet, buildCockpit } from './render/car.js';
 import { loadCarModel } from './render/model.js';
 import { Reflections } from './render/reflections.js';
+import { bakeMaps } from './render/maps.js';
+import { installSoftShadows } from './render/shadows.js';
+import { WATER, RoadMirror, Rain } from './render/water.js';
+import { Flames } from './render/fire.js';
 import { Effects } from './render/effects.js';
 import { CameraRig, VIEWS } from './render/cameras.js';
 import { Sound } from './audio.js';
@@ -22,15 +26,17 @@ import { Input } from './input.js';
 import { Hud, fmt } from './ui/hud.js';
 import { Screens, loadSettings, saveSettings } from './ui/screens.js';
 
-const WET = { dry: 0, damp: 0.5, wet: 1 }, BEST = 'krgt.best';
+const WET = { dry: 0, damp: 0.5, wet: 1, rain: 0.8 }, RAIN = { rain: 0.7 }, BEST = 'krgt.best';
+// Runs on linear HDR light, just before the ACES filmic curve in OutputPass.
 const GRADE = {
   uniforms: { tDiffuse: { value: null }, uBlur: { value: 0 }, uTime: { value: 0 }, uC: { value: new THREE.Vector2(0.5, 0.55) } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
   fragmentShader: `varying vec2 vUv; uniform sampler2D tDiffuse; uniform float uBlur, uTime; uniform vec2 uC;
     void main(){ vec2 d = vUv - uC; float r = length(d * vec2(1., .85)), k = uBlur * smoothstep(.2, .75, r); vec3 c = texture2D(tDiffuse, vUv).rgb;
       if (k > .001) { for (int i = 1; i < 8; i++) c += texture2D(tDiffuse, vUv - d * k * float(i) / 7.).rgb; c /= 8.; }
-      float l = dot(c, vec3(.2126, .7152, .0722)); c = mix(vec3(l), c, 1.1); c *= 1. - .3 * smoothstep(.45, 1.05, r);
-      c *= 1. + (fract(sin(dot(vUv + uTime, vec2(12.9898, 78.233))) * 43758.5453) - .5) * .022; gl_FragColor = vec4(c, 1.); }`,
+      // Filmic contrast around mid grey in stops, cool shadows and warm highlights.
+      c = max(c, vec3(1e-5)); float l = dot(c, vec3(.2126, .7152, .0722)); c = max(mix(vec3(l), c, 1.09), vec3(1e-5)); c = .18 * pow(c / .18, vec3(1.07)); c *= mix(vec3(.955, 1., 1.06), vec3(1.025, 1., .965), smoothstep(.02, .7, l));
+      c *= 1. - .3 * smoothstep(.45, 1.05, r); c *= 1. + (fract(sin(dot(vUv + uTime, vec2(12.9898, 78.233))) * 43758.5453) - .5) * .022; gl_FragColor = vec4(c, 1.); }`,
 };
 
 class Game {
@@ -41,18 +47,19 @@ class Game {
     await Promise.race([Promise.all(['500 20px', '700 20px', 'italic 800 40px'].map((f) => document.fonts.load(`${f} "Barlow Condensed"`))), new Promise((r) => setTimeout(r, 2500))]);
     const Q = this.s.quality, canvas = document.getElementById('view');
     const R = (this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance', antialias: false, stencil: false }));
-    R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFShadowMap; R.toneMapping = THREE.ACESFilmicToneMapping; R.info.autoReset = false;
+    R.shadowMap.enabled = true; installSoftShadows(R, Q); R.toneMapping = THREE.ACESFilmicToneMapping; R.info.autoReset = false;
     this.scene = new THREE.Scene();
-    await say('Surveying the circuit'); this.track = new Track(KESTREL_RIDGE, { wet: WET[this.s.weather] }); this.noise = noiseTexture();
+    await say('Surveying the circuit'); this.track = new Track(KESTREL_RIDGE, { wet: WET[this.s.weather], rain: RAIN[this.s.weather] ?? 0 }); this.noise = noiseTexture();
+    const maps = bakeMaps(R, Q); WATER.uFine.value = maps.fine; WATER.uMacro.value = maps.macro; WATER.uCaustic.value = maps.caustic;
     await say('Loading the car and sky'); [this.model, this.photo] = await Promise.all([loadCarModel(Q), loadPhotoSky()]);
     await say('Setting the light'); this.setSky();
     await say('Planting trees and building stands'); this.world = buildWorld(R, this.scene, this.track, this.noise, Q);
-    await say('Rolling out the cars'); this.mirror = Q === 'low' ? null : new Reflections(R, this.scene, { size: Q === 'high' ? 256 : 128, faces: Q === 'high' ? 2 : 1 }); this.rig = new CameraRig(this.track); this.fx = new Effects(this.scene, this.track); this.fx.light = this.sky.preset.lit ?? 1;
+    await say('Rolling out the cars'); this.mirror = Q === 'low' ? null : new Reflections(R, this.scene, { size: Q === 'high' ? 256 : 128, faces: Q === 'high' ? 2 : 1 }); this.road = Q === 'low' ? null : new RoadMirror(R, this.scene, Q === 'high' ? 0.5 : 0.35); this.rain = new Rain(this.scene, { low: 2600, medium: 4200, high: 6000 }[Q]); this.fire = new Flames(this.scene, this.noise); this.rig = new CameraRig(this.track); this.fx = new Effects(this.scene, this.track); this.fx.light = this.sky.preset.lit ?? 1;
     this.cockpit = buildCockpit(); this.sound = new Sound(); this.sound.volume = this.s.volume; this.input = new Input(); this.hud = new Hud(this.track);
     this.screens = new Screens(this.s, { start: () => this.start(), resume: () => this.resume(), restart: () => this.start(), quit: () => this.menu(), telemetry: () => this.exportTelemetry(), setting: (k) => this.changed(k), bindWheel: (say2, stop) => this.input.bind(say2, stop) });
 
     const samples = { low: 0, medium: 2, high: 4 }[Q], rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples });
-    this.comp = new EffectComposer(R, rt); this.comp.addPass(new RenderPass(this.scene, this.rig.cam)); if (Q !== 'low') this.comp.addPass((this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.1, 0.45, 1.25)));
+    this.comp = new EffectComposer(R, rt); this.comp.addPass(new RenderPass(this.scene, this.rig.cam)); if (Q !== 'low') this.comp.addPass((this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.2, 0.55, 1.35)));
     this.comp.addPass((this.grade = new ShaderPass(GRADE))); this.comp.addPass(new OutputPass());
     addEventListener('resize', () => this.resize()); this.resize();
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.state === 'drive') this.pause(); });
@@ -63,19 +70,20 @@ class Game {
 
   setSky() {
     if (this.sky) { this.scene.remove(this.sky.dome, this.sky.sun, this.sky.sun.target); this.sky.sun.shadow.map?.dispose(); this.sky.sun.dispose(); this.sky.dispose(); }
-    this.sky = createSky(this.renderer, this.scene, this.s.time, this.noise, this.photo); const m = { low: 1024, medium: 2048, high: 4096 }[this.s.quality]; this.sky.sun.shadow.mapSize.set(m, m); this.sky.sun.shadow.bias = -0.00025; this.sky.sun.shadow.normalBias = 0.035; this.sky.sun.shadow.radius = 2.2;
+    this.sky = createSky(this.renderer, this.scene, this.s.time, this.noise, this.photo, RAIN[this.s.weather] ?? 0); const m = { low: 1024, medium: 2048, high: 4096 }[this.s.quality]; this.sky.sun.shadow.mapSize.set(m, m); this.sky.sun.shadow.bias = -0.00006; this.sky.sun.shadow.normalBias = 0.02;
+    const P = this.sky.preset, sc = P.env * 0.5; WATER.uRain.value = RAIN[this.s.weather] ?? 0; WATER.uSunW.value.copy(this.sky.dir); WATER.uSunC.value.setRGB(...P.sun).multiplyScalar(P.power); WATER.uSkyC.value.setRGB(...P.horizon.map((v, i) => (v + P.zenith[i]) * sc));
     this.renderer.toneMappingExposure = this.sky.preset.exposure; this.head = this.s.time === 'midday' ? 0 : 1; if (this.fx) this.fx.light = { midday: 1, golden: 0.72, overcast: 0.62 }[this.s.time];
   }
 
   changed(k) {
-    if (k === 'time') this.setSky(); if (k === 'weather') { this.track.setWet(WET[this.s.weather]); this.world.setWet(); this.fx.line.geometry.attributes.aL.needsUpdate = true; if (this.state === 'menu') this.menu(true); }
+    if (k === 'time') this.setSky(); if (k === 'weather') { this.track.setWet(WET[this.s.weather], RAIN[this.s.weather] ?? 0); this.setSky(); this.world.setWet(); this.fx.line.geometry.attributes.aL.needsUpdate = true; if (this.state === 'menu') this.menu(true); }
     if (k === 'quality') location.reload(); if (k === 'volume') this.sound.volume = this.s.volume; if (this.race && this.state !== 'menu') this.applyAids();
   }
   applyAids() { const a = this.race.playerEntry.car.assist; for (const k of ['abs', 'tc', 'esc', 'auto']) a[k] = this.s[k]; }
 
   setRace(opt) {
     this.fleet?.dispose();
-    this.race = new Race(this.track, opt); this.fleet = new CarFleet(this.scene, this.race.entries, this.noise, this.model, this.mirror); this.fresh = true; this.fleet.snapshot(); this.fx.clear(); this.rig.cut(); this.acc = 0;
+    this.race = new Race(this.track, opt); this.fleet = new CarFleet(this.scene, this.race.entries, this.noise, this.model, this.mirror); this.fresh = true; this.fleet.snapshot(); this.fx.clear(); this.fire.clear(); this.plane = null; this.rig.cut(); this.acc = 0;
   }
 
   menu(keep = false) {
@@ -92,7 +100,7 @@ class Game {
   pause() { if (this.state !== 'drive') return; this.state = 'paused'; this.input.capture = false; this.screens.pause({ trace: this.tele.last ? { last: this.tele.last, best: this.tele.best, L: this.track.L } : null }); }
   resume() { this.screens.close(); this.state = 'drive'; this.input.capture = true; this.last = performance.now(); document.getElementById('view').focus({ preventScroll: true }); }
 
-  resize() { const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio, { low: 0.8, medium: 1.1, high: 1.6 }[this.s.quality]) * this.scale; this.renderer.setPixelRatio(pr); this.renderer.setSize(w, h, false); this.comp.setPixelRatio(pr); this.comp.setSize(w, h); this.bloom?.setSize(w * pr * 0.5, h * pr * 0.5); this.rig.cam.aspect = w / h; this.rig.cam.updateProjectionMatrix(); this.fx.pm.uniforms.uH.value = h * pr; }
+  resize() { const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio, { low: 0.8, medium: 1.1, high: 1.6 }[this.s.quality]) * this.scale; this.renderer.setPixelRatio(pr); this.renderer.setSize(w, h, false); this.comp.setPixelRatio(pr); this.comp.setSize(w, h); this.bloom?.setSize(w * pr * 0.5, h * pr * 0.5); this.rig.cam.aspect = w / h; this.rig.cam.updateProjectionMatrix(); this.fx.pm.uniforms.uH.value = h * pr; this.road?.resize(w * pr, h * pr); this.pxH = h * pr; }
 
   frame(now) {
     const gap = Math.max(0.001, (now - this.last) / 1000), dt = Math.min(0.1, gap); // a frame's timestamp can predate `last`
@@ -155,6 +163,12 @@ class Game {
   delta() { const me = this.race.playerEntry; if (!this.ref || me.lap < 1 || me.done) return null; const R = this.ref.rows, s = me.car.proj.s; let a = 0, b = R.length - 1; if (b < 2 || s < R[0].s || s > R[b].s) return null; while (b - a > 1) { const m = (a + b) >> 1; if (R[m].s <= s) a = m; else b = m; } const k = (s - R[a].s) / (R[b].s - R[a].s || 1); return me.lapT - (R[a].t + (R[b].t - R[a].t) * k); }
   exportTelemetry() { const u = URL.createObjectURL(new Blob([JSON.stringify({ track: this.track.name, length: this.track.L, settings: this.s, laps: this.tele?.laps ?? [] })], { type: 'application/json' })), a = document.createElement('a'); a.href = u; a.download = 'kestrel-ridge-telemetry.json'; a.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); }
 
+  /** The road as a flat mirror: the plane through the four tire contacts, eased so bumps do not shake the reflection. */
+  roadPlane(car) {
+    const [a, b, c, d] = car.wheels.map((w) => new THREE.Vector3(w.cx, w.cy, w.cz)), n = c.clone().sub(b).cross(d.clone().sub(a)).normalize(); if (n.y < 0) n.negate(); const p = a.add(b).add(c).add(d).multiplyScalar(0.25), P = this.plane;
+    if (!P || n.y < 0.7 || P.p.distanceToSquared(p) > 400) return (this.plane = { p, n: n.y < 0.7 ? new THREE.Vector3(0, 1, 0) : n }); P.n.lerp(n, 0.2).normalize(); const gap = p.clone().sub(P.p).dot(P.n); P.p.copy(p).addScaledVector(P.n, -gap * 0.35); return P;
+  }
+
   render(now, dt) {
     const race = this.race, menu = this.state === 'menu', me = race.playerEntry, tv = menu || (me.done && this.finishT > 4), entry = menu ? this.focus : me; let view = menu ? 'show' : tv ? 'tv' : this.view;
     if (menu && this.menuT !== undefined && (this.menuT += dt) > 26) { this.menuT = 0; this.focus = race.order[0]; this.rig.cut(); } this.menuT ??= 0; if (this.state !== 'paused') this.t += dt;
@@ -166,8 +180,11 @@ class Game {
     this.grade.uniforms.uBlur.value = tv ? 0 : clamp((car.speed - 30) / 60, 0, 1) * (inside ? 0.022 : 0.05); this.grade.uniforms.uTime.value = this.t % 10;
     if (this.state === 'drive') { if (!race.running) { if (race.lights !== this.litN) { if (race.lights) this.sound.beep(520); this.world.setLights(race.lights); } this.litN = race.lights; this.hud.lights(race.lights, true); } this.hud.update(race, now, { delta }); if (this.debug) this.hud.debug(car, this.fps); }
     this.sound.update(car, race.cars, cam, view, this.state === 'drive');
-    this.renderer.info.reset();
-    if (this.mirror) { this.mirror.update(c.pos, [this.fleet.group, this.fx.line, ...this.world.mirror.hide], this.world.mirror.show, this.sky, this.fresh); this.fresh = false; }
+    const live = this.state === 'paused' ? 0 : dt; cam.updateMatrixWorld(); WATER.uClock.value = this.t % 3600; this.fleet.px.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / this.pxH; this.rain.update(cam, live, this.pxH);
+    if (live) this.fire.update(this.fleet.cars, live, this.t % 60, cam.position, (who, p) => { if (this.state === 'drive') this.sound.burst(150 + 120 * Math.random(), 0.07, (who === car ? 0.3 : 0.08) * p, 'lowpass'); });
+    this.renderer.info.reset(); WATER.uMirrorOn.value = 0;
+    if (this.mirror) { this.mirror.update(c.pos, [this.fleet.group, this.fx.line, this.rain.mesh, this.fire.mesh, ...this.world.mirror.hide], this.world.mirror.show, this.sky, this.fresh); this.fresh = false; }
+    if (this.road && this.track.wet > 0) { const P = this.roadPlane(car); this.road.render(cam, P.p, P.n, [this.world.ribbon, this.fx.line, this.fx.skid, this.rain.mesh, ...this.world.mirror.hide], this.world.mirror.show, this.sky); }
     this.comp.render(dt);
   }
 }

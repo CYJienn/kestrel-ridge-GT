@@ -40,12 +40,23 @@ To pit, take the lane on the right before the main straight and stop in your box
 - **Drivetrain**: torque curve, six gears, clutch, limited-slip differential, engine braking and fuel weight.
 - **Aerodynamics**: downforce and drag that grow with speed, front and rear balance, and slipstream.
 - **Track**: camber, elevation, curbs, grass, gravel, a damp surface where the racing line dries first, and rubber marbles off the line in corners.
+- **Weather**: dry, damp, wet, or light rain. While it rains the racing line never dries.
 - **Rivals**: they drive the same car model as you, with their own skill, aggression and consistency. They do not get catch-up speed.
+
+## How it is drawn
+
+- **Road**: crushed stone, cracks, sealed joints, repairs, rubber and oil, all from procedural noise. At startup `maps.js` bakes tiling normal, height and roughness maps from it on the graphics card.
+- **Wet road**: water fills the gaps between stones first, then forms puddles with rings from raindrops. A planar reflection mirrors the scene in them, and caustics ripple on the bottom and over the lower body of the cars. Low graphics uses the sky alone for road reflections.
+- **Sun shadows**: contact hardening, so they are sharp where something touches the ground and softer further away.
+- **Leaves and grass**: sunlight scatters through them when they are lit from behind.
+- **Cars**: a Fresnel rim, a fine highlight along every sharp edge, and beads of rain on the paint.
+- **Fire**: flames from the exhaust on gear changes and when lifting off, and brake discs that glow when hot. Both are brighter than white, which feeds the bloom (Medium and High).
+- **Picture**: rendered in HDR, graded, then ACES filmic tone mapping.
 
 ## Where things are
 
 - `src/sim/`: physics, circuit, rivals and race rules. No graphics code, so it also runs in Node.
-- `src/render/`: sky, ground, scenery, cars, live reflections, effects and cameras. `model.js` turns the donor car into a GT racer and `car.js` paints it.
+- `src/render/`: sky, ground, scenery, cars, live reflections, effects and cameras. `maps.js` bakes the surface maps, `water.js` has rain, puddles and the road mirror, `shadows.js` soft shadows and light through leaves, and `fire.js` the exhaust flames. `model.js` turns the donor car into a GT racer and `car.js` paints it.
 - `public/`: the car model and the sky photograph.
 - `src/ui/`: HUD, menus and styles.
 - `src/audio.js`, `src/input.js`, `src/main.js`: sound, controls and the main loop.

@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng, fbm, clamp, smooth } from '../sim/math.js';
 import * as TX from './textures.js';
 import { buildRibbon, buildTerrain } from './ground.js';
+import { THIN } from './shadows.js';
 
 const mod = (a, n) => ((a % n) + n) % n;
 const std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.8, ...o });
@@ -264,11 +265,11 @@ function forest(renderer, track, terrain, group, quality, mirror) {
     // Foliage: always light the card by its outward normal, and let some sun through.
     leafMat.onBeforeCompile = (s) => {
       s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;').replace('#include <alphatest_fragment>', `#include <alphatest_fragment>\n${LEAF(K.type === 'needle')}`)
-        .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= .2; material.specularF90 *= .2;').replace('#include <opaque_fragment>', 'outgoingLight += diffuseColor.rgb * .09;\n#include <opaque_fragment>');
+        .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= .2; material.specularF90 *= .2;').replace('#include <lights_fragment_end>', THIN(K.type === 'needle' ? 0.5 : 0.2)).replace('#include <opaque_fragment>', 'outgoingLight += diffuseColor.rgb * .05;\n#include <opaque_fragment>');
     };
     const list = lists[i], leaf = new THREE.InstancedMesh(K.leaf, leafMat, list.length), trunk = new THREE.InstancedMesh(K.trunk, bark, list.length);
     list.forEach(([m, c], q) => { leaf.setMatrixAt(q, m); leaf.setColorAt(q, c); trunk.setMatrixAt(q, m); });
-    leaf.frustumCulled = trunk.frustumCulled = false; group.add(shadowed(leaf, true, false), shadowed(trunk, true, false)); mirror.hide.push(leaf, trunk);
+    leaf.frustumCulled = trunk.frustumCulled = false; group.add(shadowed(leaf, true, quality !== 'low'), shadowed(trunk, true, quality !== 'low')); mirror.hide.push(leaf, trunk);
 
     // Distant trees are pictures of the near ones.
     const size = 256, rt = new THREE.WebGLRenderTarget(size, size, { colorSpace: THREE.SRGBColorSpace, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), sc = new THREE.Scene(), w = K.height * 0.5;
@@ -280,7 +281,7 @@ function forest(renderer, track, terrain, group, quality, mirror) {
     const q1 = new THREE.PlaneGeometry(w * 2, K.height); q1.translate(0, K.height / 2, 0); const imp = mergeGeometries([q1, q1.clone().rotateY(Math.PI / 2)]);
     const N = imp.attributes.normal; for (let v = 0; v < N.count; v++) N.setXYZ(v, 0, 1, 0);
     const fl = farLists[i], far = new THREE.InstancedMesh(imp, new THREE.MeshLambertMaterial({ map: rt.texture, alphaTest: 0.35, side: THREE.DoubleSide }), fl.length);
-    far.material.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;').replace('#include <alphatest_fragment>', `#include <alphatest_fragment>\n${LEAF(K.type === 'needle', 1.45)}`); };
+    far.material.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;').replace('#include <alphatest_fragment>', `#include <alphatest_fragment>\n${LEAF(K.type === 'needle', 1.45)}`).replace('#include <lights_fragment_end>', THIN(0.35)); };
     fl.forEach(([m, c], q) => { far.setMatrixAt(q, m); far.setColorAt(q, c); }); far.frustumCulled = false; group.add(far);
     // Car paint reflects pictures of the near trees too: far cheaper, and no one can tell in a curved panel.
     const twin = new THREE.InstancedMesh(imp, far.material, list.length); list.forEach(([m, c], q) => { twin.setMatrixAt(q, m); twin.setColorAt(q, c); }); twin.frustumCulled = false; twin.visible = false; group.add(twin); mirror.show.push(twin);
@@ -298,7 +299,7 @@ function verge(track, group, quality) {
   }
   g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  mat.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;'); };
+  mat.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;').replace('#include <lights_fragment_end>', THIN(1.1)); };
   const dummy = new THREE.Object3D(), col = new THREE.Color();
   for (let s0 = 0; s0 < track.L; s0 += chunk) {
     const m = new THREE.InstancedMesh(g, mat, per); let k = 0, guard = 0;
@@ -326,7 +327,7 @@ export function buildWorld(renderer, scene, track, noise, quality) {
   out.mirror = { hide: [], show: [] }; out.trees = forest(renderer, track, terrain, group, quality, out.mirror);
   const chunks = verge(track, group, quality); out.mirror.hide.push(...chunks);
   out.update = (cam) => { for (const m of chunks) m.visible = m.userData.c.distanceToSquared(cam) < 150 * 150; };
-  out.group = group;
+  out.group = group; Object.defineProperty(out, 'ribbon', { get: () => ribbon });
   out.setWet = () => { group.remove(ribbon); ribbon.geometry.dispose(); ribbon.material.dispose(); ribbon = buildRibbon(track, noise); group.add(ribbon); };
   return out;
 }

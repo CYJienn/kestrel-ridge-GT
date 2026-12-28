@@ -1,13 +1,13 @@
 import { fmt } from './hud.js';
 
 const SETTINGS = 'krgt.settings';
-export const DEFAULTS = { mode: 'race', laps: 5, rivals: 11, level: 'amateur', weather: 'dry', time: 'midday', wear: 1, quality: 'high', view: 'chase', volume: 0.7, abs: true, tc: true, esc: true, auto: true, line: true, countersteer: true };
-export const loadSettings = () => { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(SETTINGS) || '{}') }; } catch { return { ...DEFAULTS }; } };
+export const DEFAULTS = { mode: 'race', laps: 5, rivals: 11, level: 'amateur', weather: 'rain', time: 'midday', wear: 1, quality: 'high', view: 'chase', volume: 0.7, abs: true, tc: true, esc: true, auto: true, line: true, countersteer: true, v: 2 };
+export const loadSettings = () => { try { const s = JSON.parse(localStorage.getItem(SETTINGS) || '{}'); if (s.v !== DEFAULTS.v) { delete s.weather; delete s.v; } return { ...DEFAULTS, ...s }; } catch { return { ...DEFAULTS }; } };
 export const saveSettings = (s) => { try { localStorage.setItem(SETTINGS, JSON.stringify(s)); } catch { /* private mode */ } };
 
 const OPTS = [
   ['mode', 'Session', [['race', 'Race'], ['practice', 'Practice']]], ['laps', 'Laps', [[3, '3'], [5, '5'], [10, '10'], [20, '20']], 'race'], ['rivals', 'Rivals', [[5, '5'], [11, '11'], [15, '15']], 'race'],
-  ['level', 'Rival pace', [['rookie', 'Rookie'], ['amateur', 'Amateur'], ['pro', 'Pro'], ['elite', 'Elite']], 'race'], ['weather', 'Track', [['dry', 'Dry'], ['damp', 'Damp'], ['wet', 'Wet']]], ['time', 'Light', [['midday', 'Midday'], ['golden', 'Golden hour'], ['overcast', 'Overcast']]],
+  ['level', 'Rival pace', [['rookie', 'Rookie'], ['amateur', 'Amateur'], ['pro', 'Pro'], ['elite', 'Elite']], 'race'], ['weather', 'Weather', [['dry', 'Dry'], ['damp', 'Damp'], ['wet', 'Wet'], ['rain', 'Light rain']]], ['time', 'Light', [['midday', 'Midday'], ['golden', 'Golden hour'], ['overcast', 'Overcast']]],
   ['wear', 'Fuel and tires', [[1, 'Normal use'], [3, '3\u00d7'], [6, '6\u00d7']]], ['quality', 'Graphics', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]],
 ];
 const AIDS = [['abs', 'ABS'], ['tc', 'Traction control'], ['esc', 'Stability'], ['auto', 'Automatic gears'], ['line', 'Driving line'], ['countersteer', 'Slide help']];
