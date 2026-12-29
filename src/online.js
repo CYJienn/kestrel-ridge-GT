@@ -95,6 +95,8 @@ export class Online {
 
   /** Called every frame, after the physics. */
   update() {
+    // The server took us for gone because nothing came from here for a while. We are drawing frames again, so say so.
+    if (this.seat?.away && !document.hidden && performance.now() - (this.told ?? 0) > 2000) { this.told = performance.now(); this.send({ t: 'away', on: false }); }
     const R = this.race, still = R.clock < R.goAt - 1; if (Math.abs(R.clock - this.sent) < (still ? IDLE_EVERY : SEND_EVERY)) return;
     const buf = packCars(R, this.session.n); if (buf) this.conn.sendCars(buf); if (this.conn.up) this.sent = R.clock;
   }

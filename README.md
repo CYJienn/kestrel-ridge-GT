@@ -34,7 +34,7 @@ The first command opens your browser to sign in to Cloudflare. The second prints
 
 Good to know:
 
-- **Dropouts**: if someone loses the connection, reloads or hides the tab, a bot drives their car until they are back. Someone who leaves the room is out of the race.
+- **Dropouts**: if someone loses the connection, reloads or hides the tab, a bot drives their car until they are back. The same goes for a computer that freezes or falls asleep. Someone who leaves the room is out of the race.
 - **Host**: the host can end a session early from the Esc menu. If the host leaves, the next player takes over.
 - **Late arrivals** watch the race that is on, and drive in the next one.
 - **No pause**: Esc opens a menu, but the race goes on.

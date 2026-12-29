@@ -139,7 +139,7 @@ export class Race {
       }
       if (!e.driver) this.#draft(c);
       if (!this.running || !e.released) { c.ctl.brake = 1; c.ctl.handbrake = 1; if (e.driver) c.ctl.throttle = this.lights >= 4 ? 0.45 : 0.1; }
-      if (!e.remote) this.#pit(e, dt);
+      if (!e.remote && e.released) this.#pit(e, dt); // waiting in the pits before qualifying is not a pit stop
       c.step(dt);
       e.remote?.follow(this.clock, dt);
     }

@@ -268,7 +268,7 @@ class Game {
     for (const e of this.race.drain()) {
       if (e.type === 'hit') { if (e.v > 2.2) this.fx.sparks(e.x, e.y - 0.1, e.z, e.v); if (live && me.player && (e.car === me.car || e.other === me.car)) { this.sound.impact(e.v); this.rig.shake = Math.min(3, this.rig.shake + e.v * 0.18); } continue; }
       if (!live) continue; const mine = e.entry === me && me.player, quali = this.race.opt.mode === 'qualify'; this.net?.report(e);
-      if (e.type === 'go') { this.world.setLights(0); H.lights(0, false); if (this.race.time < 1) { H.hint(''); H.note('Go', 'good', 1300); this.sound.beep(980, 0.5); } }
+      if (e.type === 'go') { this.world.setLights(0); H.lights(0, false); H.hint(''); if (this.race.time < 1) { H.note('Go', 'good', 1300); this.sound.beep(980, 0.5); } }
       else if (e.type === 'release' && mine) { H.hint(''); H.note('Your flying lap starts at the line', 'good', 3000); this.sound.beep(980, 0.5); this.rig.cut(); this.input.steer = 0; }
       else if (e.type === 'sector' && mine) { const i = e.i, all = Math.min(...this.race.entries.map((q) => q.bestSectors[i])); H.sector(i, e.t <= all + 1e-6 ? 'best' : e.t <= me.bestSectors[i] + 1e-6 ? 'good' : 'slow'); }
       else if (e.type === 'lap' && mine) this.lapDone(e);

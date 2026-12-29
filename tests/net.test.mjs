@@ -51,6 +51,12 @@ test('qualifying: one flying lap each, cars do not touch, and the clock decides'
   assert.deepEqual(r.order.map((e) => e.total), r.entries.map((e) => e.total).sort((a, b) => a - b)); assert.ok(r.entries.every((e) => e.total > 85 && e.total < 130));
 });
 
+test('waiting in the pits before qualifying is not a pit stop', () => {
+  const r = new Race(track, { mode: 'qualify', level: 'pro', seed: 2, net: true, clock: -2, grid: grid(2, () => true).map((g, i) => ({ ...g, bot: i > 0, player: i === 0, release: 12 })) }), [me, bot] = r.entries, fuel = r.startFuel, seen = [];
+  while (!me.released) { r.step(DT); seen.push(...r.drain().map((q) => q.type)); }
+  assert.ok(Math.abs(me.car.fuel - fuel) < 0.1 && Math.abs(me.car.fuel - bot.car.fuel) < 0.1, `player ${me.car.fuel.toFixed(1)} L, bot ${bot.car.fuel.toFixed(1)} L`); assert.equal(me.stops, 0); assert.ok(!seen.includes('pit'));
+});
+
 test('online, the race goes on for the full distance after the winner is home', () => {
   const g = grid(3, () => true), r = new Race(track, { mode: 'race', laps: 2, level: 'elite', seed: 2, net: true, goAt: 2, grid: g }); r.entries[2].ai.skill = 0.6; r.entries[2].driver.skill = 0.6; let won = 0, k = 0;
   while (!r.entries.every((e) => e.done) && k++ < 120 * 500) { r.step(DT); r.drain(); if (!won && r.entries.some((e) => e.done)) won = r.clock; }
