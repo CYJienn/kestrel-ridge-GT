@@ -62,6 +62,17 @@ test('when someone drops out, another browser drives their car until they are ba
   r.room.message(a, { t: 'away', on: true }); assert.deepEqual(r.room.runners, [b, b, b], 'a hidden tab hands over too');
 });
 
+test('a browser that goes silent or stops driving does not hold up the race', () => {
+  const r = open(), a = r.join('Ana'), b = r.join('Ben'); r.room.message(a, { t: 'start' }); r.io.t = S(r).base; const drive = (id, s) => { for (let k = 0; k < s; k++) { r.io.t += 1000; r.room.binary(id, state(S(r).n, r.room.runners.flatMap((v, i) => (v === id ? [i] : [])))); } };
+  r.room.message(a, { t: 'ping', c: 0 }); drive(b, 6); assert.ok(r.room.seat(a).away, 'connected but not driving'); assert.deepEqual(r.room.runners, [b, b]);
+  r.room.message(a, { t: 'away', on: false }); assert.deepEqual(r.room.runners, [a, b], 'and back');
+  drive(b, 3); assert.equal(r.room.seat(a).away, false); drive(b, 160); assert.equal(r.room.seat(a).online, false, 'no word at all'); assert.equal(r.box.get(a).at(-1).closed, 4010); assert.ok(r.room.seat(b).online);
+});
+
+test('a player in a hidden tab keeps the place in the lobby', () => {
+  const r = open(), a = r.join('Ana'), b = r.join('Ben'); r.room.message(a, { t: 'away', on: true }); r.wait(120, b); assert.ok(r.room.seat(a).online); assert.equal(r.room.data.host, a);
+});
+
 test('someone who leaves is out, and does not hold up the race', () => {
   const r = open({ laps: 1 }), a = r.join('Ana'), b = r.join('Ben'), c = r.join('Cho'); r.room.message(a, { t: 'start' }); finish(r, [[a, 101], [b, 99], [c, 103]]);
   r.room.message(a, { t: 'leave' }); assert.equal(r.room.data.host, b, 'the host role moves on'); assert.equal(r.last(b, 'gone').i, idx(r, a));

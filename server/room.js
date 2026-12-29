@@ -5,6 +5,8 @@ import { VERSION, MAX_CARS, MIN_CARS, cleanSettings, cleanName, cleanCar, readHe
 const BOTS = 15;                  // names in the roster
 const HOST_GRACE = 15e3;          // a host who drops out has this long to come back
 const SEAT_GRACE = 40e3;          // in the lobby, so does everyone else
+const SILENT = 10e3, SILENT_AWAY = 150e3; // no word at all: the connection is dead. Browsers slow hidden tabs down to one message a minute.
+const STALLED = 4e3;               // connected, but not sending the cars it should drive
 const FIRST_RELEASE = 7, RELEASE_GAP = 2.5, QUALIFY_LIMIT = 240; // seconds
 const GRID_TIME = 13;             // seconds to look at the qualifying result before the start lights
 
@@ -14,7 +16,7 @@ const GRID_TIME = 13;             // seconds to look at the qualifying result be
  */
 export class RoomCore {
   constructor(io, data = null) {
-    this.io = io; this.last = new Map(); this.runners = []; this.ticked = 0;
+    this.io = io; this.last = new Map(); this.seen = new Map(); this.drove = new Map(); this.runners = []; this.ticked = 0;
     this.data = data ?? { code: '', settings: cleanSettings({}), host: 0, seats: [], nextId: 1, sessions: 0, session: null, results: null, banned: [] };
     if (this.data.session) this.runners = this.#runners();
   }
@@ -51,6 +53,7 @@ export class RoomCore {
 
   /** Called once the new socket can receive: everything a browser needs to pick up where the room is. */
   welcome(id) {
+    this.seen.set(id, this.io.now());
     this.io.send(id, { t: 'welcome', id, now: this.io.now() });
     this.#room();
     const S = this.data.session;
@@ -93,7 +96,7 @@ export class RoomCore {
   // --- Messages -----------------------------------------------------------
 
   message(id, m) {
-    const s = this.seat(id), d = this.data; if (!s || !m || typeof m !== 'object') return;
+    const s = this.seat(id), d = this.data; if (!s || !m || typeof m !== 'object') return; this.seen.set(id, this.io.now());
     const host = d.host === id, lobby = !d.session;
     switch (m.t) {
       case 'ping': this.io.send(id, { t: 'pong', c: m.c, s: this.io.now() }); this.tick(); return;
@@ -122,15 +125,26 @@ export class RoomCore {
     const S = this.data.session, h = S && readHead(buf);
     if (!h || h.session !== S.n || h.cars.some((c) => this.runners[c.i] !== id)) return;
     for (const c of h.cars) { const e = S.entries[c.i]; if (Number.isFinite(c.progress)) e.prog = c.progress; }
-    this.last.set(id, buf);
+    this.last.set(id, buf); this.seen.set(id, this.io.now()); this.drove.set(id, this.io.now());
     for (const s of this.data.seats) if (s.online && s.id !== id) this.io.send(s.id, buf);
     this.tick();
   }
 
   tick() {
     const now = this.io.now(); if (now - this.ticked < 500) return; this.ticked = now;
+    this.#quiet(now);
     if (this.#sweep()) { this.#room(); this.#assign(); this.save(); }
     const S = this.data.session; if (S?.kind === 'qualify' && now > S.base + S.limit * 1000) this.#race();
+  }
+
+  /** A laptop that goes to sleep does not say goodbye. Hand its cars to someone else, so it cannot hold up the race. */
+  #quiet(now) {
+    const S = this.data.session;
+    for (const s of this.data.seats) {
+      if (s.bot || !s.online) continue; if (!this.seen.has(s.id)) this.seen.set(s.id, now);
+      if (now - this.seen.get(s.id) > (s.away ? SILENT_AWAY : SILENT)) { this.io.close(s.id, 4010); this.drop(s.id); continue; }
+      if (S && !s.away && now > S.base && this.runners.includes(s.id) && now - Math.max(S.base, this.drove.get(s.id) ?? 0) > STALLED && this.data.seats.some((q) => q !== s && !q.bot && q.online && !q.away)) { s.away = true; this.#room(); this.#assign(); this.save(); }
+    }
   }
 
   #addBot() {
@@ -195,7 +209,8 @@ export class RoomCore {
     const d = this.data, p = d.seats.filter((s) => !s.bot && s.online), here = p.filter((s) => !s.away), pool = here.length ? here : p, boss = pool.find((s) => s.id === d.host) ?? pool[0];
     return d.session.entries.map((e) => (e.gone ? 0 : pool.some((s) => s.id === e.id) ? e.id : boss?.id ?? 0));
   }
-  #assign() { const S = this.data.session; if (!S) return; const r = this.#runners(); if (r.length === this.runners.length && r.every((v, i) => v === this.runners[i])) return; this.runners = r; this.#all({ t: 'run', n: S.n, r }); }
+  #assign() { const S = this.data.session; if (!S) return; const r = this.#runners(); if (r.length === this.runners.length && r.every((v, i) => v === this.runners[i])) return;
+    for (const id of new Set(r)) if (!this.runners.includes(id)) this.drove.set(id, this.io.now()); this.runners = r; this.#all({ t: 'run', n: S.n, r }); }
 
   #all(m) { for (const s of this.data.seats) if (!s.bot && s.online) this.io.send(s.id, m); }
   #room() { const d = this.data; this.#all({ t: 'room', room: { code: d.code, host: d.host, phase: this.phase, settings: d.settings, seats: d.seats.map(({ token, offAt, ...s }) => s) } }); }
