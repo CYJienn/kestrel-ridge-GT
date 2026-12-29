@@ -61,6 +61,41 @@ test('driving on after the flag leaves the results alone', () => {
   assert.ok(flag, 'the race should finish'); assert.equal(late, 0); assert.deepEqual(r.entries.map((e) => [e.best, e.laps.length, ...e.bestSectors]), flag);
 });
 
+test('a lapped car stays behind every car that is a lap ahead, and drives its full distance', () => {
+  const r = new Race(track, { mode: 'race', rivals: 3, laps: 3, level: 'pro', seed: 9, aiPlayer: true }), me = r.playerEntry; let k = 0;
+  // Just ahead of the leader on the road but a lap down, the player crosses the line right around the winner.
+  while (!r.entries.some((e) => e.lap === 3) && k++ < 120 * 300) { r.step(DT); r.drain(); }
+  const lead = r.order.find((e) => e !== me); me.car.place((lead.car.proj.s + track.L - 12) % track.L, 0, 0, 40); Object.assign(me, { lap: 2, gate: 0, prevS: me.car.proj.s, progress: lead.progress - track.L - 12, laps: me.laps.slice(0, 1) });
+  while (!r.entries.every((e) => e.done) && k++ < 120 * 600) { r.step(DT); r.drain(); if (!me.done) { assert.equal(me.pos, 4); assert.ok(me.gap > 60, `${me.gap}`); } }
+  assert.deepEqual(r.order.map((e) => e.laps.length), [3, 3, 3, 3]); assert.equal(me.pos, 4);
+});
+
+/** Four levels in one race, so the field spreads out. */
+const mixed = (laps, n = 8) => new Race(track, { mode: 'race', laps, seed: 6, net: true, goAt: 2, grid: Array.from({ length: n }, (_, i) => ({ name: `Car ${i}`, code: `C${i}`, num: i + 1, level: ['pro', 'elite', 'rookie', 'amateur'][i % 4] })) });
+
+test('gaps are the time to the leader: they only grow down the order, and the result confirms them', () => {
+  const r = mixed(2), last = new Map(), jump = []; let k = 0, worst = 0;
+  while (!r.entries.every((e) => e.done) && k++ < 120 * 500) {
+    const was = r.entries.map((e) => [e.done, e.gap]); r.step(DT); r.drain(); if (r.time < 12) continue;
+    r.order.forEach((e, i) => { assert.ok(Number.isFinite(e.gap) && e.gap >= 0, `${e.name} ${e.gap}`); if (i) assert.ok(e.gap >= r.order[i - 1].gap, `P${i + 1} at ${e.gap}, P${i} at ${r.order[i - 1].gap}`); });
+    r.entries.forEach((e, i) => { if (e.done && !was[i][0]) last.set(e, was[i][1]); if (k % 1200 === 0) jump.push(Math.abs(e.gap - was[i][1])); });
+  }
+  const win = Math.min(...r.entries.map((e) => e.total)); for (const [e, gap] of last) { worst = Math.max(worst, Math.abs(gap - (e.total - win))); assert.ok(Math.abs(e.gap - (e.total - win)) < 1e-9); }
+  assert.ok(worst < 0.03, `shown just before the line, ${worst.toFixed(3)} s off the result`); assert.ok(Math.max(...jump) < 0.2, 'no sudden changes');
+});
+
+test('a penalty for the first car home counts in the order as soon as it is home', () => {
+  const r = mixed(1, 4); let k = 0; while (!r.entries.some((e) => e.done) && k++ < 120 * 300) { r.order[0].penalty = 0; const lead = r.order[0]; if (lead.progress > track.L - 60) lead.penalty = 60; r.step(DT); r.drain(); }
+  const first = r.entries.find((e) => e.done); r.step(DT); assert.equal(first.pos, 4); assert.equal(r.order[0].gap, 0); assert.ok(r.order.every((e, i) => !i || e.gap >= r.order[i - 1].gap)); const shown = first.gap;
+  while (!r.entries.every((e) => e.done) && k++ < 120 * 500) { r.step(DT); r.drain(); } assert.equal(r.order.at(-1), first); assert.ok(Math.abs(first.gap - shown) < 1.5);
+});
+
+test('someone who joins late sees the same gaps, give or take a little', () => {
+  const r = mixed(3), late = mixed(3); let k = 0; while (r.time < 150 && k++ < 120 * 300) { r.step(DT); r.drain(); }
+  const l = new Race(track, { ...late.opt, clock: r.clock }); l.entries.forEach((e, i) => { const q = r.entries[i], c = q.car; l.release(e); e.car.place(c.proj.s, c.proj.d, 0, c.speed); Object.assign(e, { lap: q.lap, prevS: e.car.proj.s, progress: q.progress }); });
+  l.step(DT); for (const e of l.order) { const q = r.entries[l.entries.indexOf(e)]; assert.ok(Math.abs(e.gap - q.gap) < 1.5 + q.gap * 0.25, `${e.name}: ${e.gap.toFixed(1)} for ${q.gap.toFixed(1)}`); }
+});
+
 test('a pro rival laps cleanly and faster than a rookie', () => {
   const lap = (skill) => { const r = new Race(track, { mode: 'practice', laps: 3, seed: 5 }), e = r.playerEntry; e.driver = new Driver(e.car, track, { skill, aggression: 0.5, consistency: 0.95, seed: 1 }); e.driver.box = e.box; let hits = 0; for (let i = 0; i < 120 * 130 && !e.laps.length; i++) { r.step(DT); for (const q of r.drain()) if (q.type === 'hit') hits++; } assert.ok(finite(e.car)); assert.equal(hits, 0); return e.laps[0]?.t ?? Infinity; };
   const pro = lap(0.945), rookie = lap(0.86); assert.ok(pro < rookie && rookie < 125, `pro ${pro}, rookie ${rookie}`);

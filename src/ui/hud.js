@@ -22,7 +22,7 @@ export class Hud {
       <div id="hint" class="box" hidden></div>
       <div id="timer" class="box" hidden></div>
       <div id="mirror" hidden></div>
-      <div id="watch" class="box" hidden><button type="button" data-step="-1" aria-label="Previous car">\u25c0</button><div role="status"></div><button type="button" data-step="1" aria-label="Next car">\u25b6</button><button type="button" class="now">Show the results</button></div>
+      <div id="watch" class="box" hidden><button type="button" data-step="-1" aria-label="Previous car">\u25c0</button><div role="status"></div><button type="button" data-step="1" aria-label="Next car">\u25b6</button><button type="button" class="now"></button></div>
       <div id="turn" class="box">Turn your phone sideways to drive</div>
       <div id="tags" aria-hidden="true"></div>`;
     this.rpm = [...el('rpm').children]; this.tires = [...el('tires').children]; this.sec = [...el('sectors').children]; this.lamps = [...el('lights').children]; this.ped = this.root.querySelectorAll('#pedals i'); this.rows = [];
@@ -36,7 +36,7 @@ export class Hud {
   }
   hint(text) { el('hint').hidden = !text; if (text) el('hint').textContent = text; }
   /** While watching others: only the order, the map and a line that says who is on screen. */
-  watch(html, results = false) { const w = el('watch'), t = w.children[1]; w.lastChild.hidden = !results; this.root.classList.toggle('watching', !!html); w.hidden = !html; if (html && t._h !== html) t.innerHTML = t._h = html; }
+  watch(html, end = '') { const w = el('watch'), t = w.children[1], b = w.lastChild; b.hidden = !end; if (b._t !== end) b.textContent = b._t = end; this.root.classList.toggle('watching', !!html); w.hidden = !html; if (html && t._h !== html) t.innerHTML = t._h = html; }
   /** Time that is left for the cars still racing, in seconds, or null. */
   timer(s) { const t = el('timer'), on = s != null; if (t.hidden === on) t.hidden = !on; if (on) { this.set('timer', `Race ends in ${clock(s)}`); t.classList.toggle('last', s < 30); } }
   /** The frame around the rear view, in CSS pixels. */
@@ -62,7 +62,7 @@ export class Hud {
     if (now < this.next) return; this.next = now + 90;
 
     const isRace = race.opt.mode === 'race', quali = race.opt.mode === 'qualify';
-    if (quali) { this.set('pos', e.done ? `P${e.pos} of ${race.entries.length}` : 'Qualifying'); this.set('laps', e.done ? '' : e.released ? 'Flying lap' : 'In the pits'); }
+    if (quali) { this.set('pos', e.done ? `P${e.pos} of ${race.entries.length}` : 'Qualifying'); this.set('laps', e.done ? '' : e.lap > 0 ? 'Flying lap' : 'Out lap'); }
     else this.set('pos', isRace ? `P${e.pos} of ${race.entries.length}` : 'Practice'); if (!quali) this.set('laps', isRace ? `Lap ${clamp(e.lap, 1, race.opt.laps)}/${race.opt.laps}` : `Lap ${Math.max(1, e.lap)}`);
     this.set('last', fmt(e.last)); this.set('best', fmt(e.best)); el('lap-now').classList.toggle('void', e.invalid && !quali); // in qualifying a trip off the road costs time, the lap still counts
     const D = el('delta'); D.hidden = info.delta == null; if (info.delta != null) { this.set('delta', (info.delta < 0 ? '\u2212' : '+') + Math.abs(info.delta).toFixed(2)); D.className = 'box ' + (info.delta < 0 ? 'up' : 'down'); }
@@ -79,7 +79,7 @@ export class Hud {
       const list = race.order; let from = 0; const max = document.body.classList.contains('touch') ? 6 : 12; if (list.length > max) from = clamp(e.pos - Math.ceil(max / 2) - 1, 0, list.length - max);
       list.slice(from, from + max).forEach((q, i) => {
         let r = this.rows[i]; if (!r) { const d = document.createElement('div'); d.innerHTML = '<b></b><span></span><i></i>'; T.append(d); r = this.rows[i] = { d, k: '' }; }
-        const g = q.gone ? 'Out' : quali ? (q.done ? (q.pos === 1 ? fmt(q.total) : `+${q.gap.toFixed(3)}`) : q.released ? 'On lap' : 'Pits') : q.pit ? 'Pit' : q.done && q.pos > 1 && race.opt.net ? `+${q.gap.toFixed(1)} \u2691` : q.pos === 1 ? (q.done ? 'Finished' : `Lap ${Math.max(1, Math.min(q.lap, race.opt.laps))}`) : `+${q.gap.toFixed(1)}`, k = q.pos + q.code + g + q.player + q.bot;
+        const g = q.gone ? 'Out' : quali ? (q.done ? (q.pos === 1 ? fmt(q.total) : `+${q.gap.toFixed(3)}`) : q.lap > 0 ? 'On lap' : 'Out lap') : q.pos === 1 ? (q.done ? 'Finished' : `Lap ${Math.max(1, Math.min(q.lap, race.opt.laps))}`) : q.pit ? 'Pit' : Number.isFinite(q.gap) ? `+${q.gap.toFixed(1)}${q.done ? ' \u2691' : ''}` : '', k = q.pos + q.code + g + q.player + q.bot;
         if (r.k !== k) { r.k = k; const [a, b, x] = r.d.children; a.textContent = q.pos; b.textContent = q.code; x.textContent = g; r.d.className = 'row' + (q.player ? ' me' : q.bot ? '' : ' human'); }
       });
       while (this.rows.length > Math.min(max, list.length)) this.rows.pop().d.remove();

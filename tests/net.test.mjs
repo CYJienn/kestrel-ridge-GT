@@ -44,15 +44,29 @@ test('a car can change hands in the middle of a race and still finish', () => {
   assert.ok(B.entries[0].done, 'finished on the second computer'); assert.equal(B.entries[0].laps.length, 1); assert.ok(B.entries[0].total > 85 && B.entries[0].total < 150, `${B.entries[0].total}`);
 });
 
+test('a bot that takes over a car from a player who dropped out stops for fuel', () => {
+  const r = new Race(track, { mode: 'race', laps: 4, level: 'pro', seed: 4, net: true, goAt: 2, fuel: 7, grid: [{ name: 'Ana', code: 'ANA', num: 1, bot: false, away: true }] }), [e] = r.entries; let k = 0;
+  r.take(e, true); while (!e.done && k++ < 120 * 600) { r.step(DT); r.drain(); }
+  assert.ok(e.done, `stands on lap ${e.lap} with ${e.car.fuel.toFixed(1)} L`); assert.equal(e.laps.length, 4); assert.equal(e.stops, 1, 'one stop is enough');
+});
+
 test('qualifying: everyone at once, cars do not touch, and the clock decides', () => {
   const r = new Race(track, { mode: 'qualify', level: 'pro', seed: 2, net: true, grid: grid(6, () => false).map((g, i) => ({ ...g, release: 3 })) }); let hits = 0, k = 0;
-  r.step(DT); for (const e of r.entries) r.take(e, true); // cars are handed out while they wait in the pits
+  r.step(DT); for (const e of r.entries) r.take(e, true); // cars are handed out during the out lap
   while (!r.entries.every((e) => e.done) && k++ < 120 * 240) { r.step(DT); for (const q of r.drain()) if (q.type === 'hit' && q.other) hits++; }
   assert.ok(r.entries.every((e) => e.done && e.laps.length === 1), 'everyone sets one lap'); assert.equal(hits, 0);
   assert.deepEqual(r.order.map((e) => e.total), r.entries.map((e) => e.total).sort((a, b) => a - b)); assert.ok(r.entries.every((e) => e.total > 85 && e.total < 130));
 });
 
-test('waiting in the pits before qualifying is not a pit stop', () => {
+test('qualifying starts in a line, the first player in front, and the place in it does not matter', () => {
+  const n = 24, r = new Race(track, { mode: 'qualify', seed: 2, net: true, clock: -2, grid: grid(n, () => true).map((g) => ({ ...g, release: 6, level: 'pro' })) }), speed = new Map(); let k = 0;
+  for (const e of r.entries) r.autopilot(e, { skill: 0.945, aggression: 0.5, consistency: 1, seed: 7 }); // the same driver in every car
+  while (r.clock < 6.05) { r.step(DT); r.drain(); } const at = r.entries.map((e) => -e.progress); assert.ok(at[0] > 180, 'all before the line'); assert.ok(at.every((d, i) => !i || (d - at[i - 1] > 8 && d - at[i - 1] < 16)), 'one behind the other');
+  while (!r.entries.every((e) => e.done) && k++ < 120 * 200) { r.step(DT); for (const q of r.drain()) if (q.type === 'line') speed.set(q.entry, q.entry.car.speed); }
+  const v = [...speed.values()], t = r.entries.map((e) => e.total); assert.equal(v.length, n); assert.ok(Math.max(...v) - Math.min(...v) < 0.4, 'equally fast over the line'); assert.ok(Math.max(...t) - Math.min(...t) < 0.1, `lap times within ${(Math.max(...t) - Math.min(...t)).toFixed(3)} s`);
+});
+
+test('the out lap before qualifying uses no fuel and is no pit stop', () => {
   const r = new Race(track, { mode: 'qualify', level: 'pro', seed: 2, net: true, clock: -2, grid: grid(2, () => true).map((g, i) => ({ ...g, bot: i > 0, player: i === 0, release: 12 })) }), [me, bot] = r.entries, fuel = r.startFuel, seen = [];
   while (!me.released) { r.step(DT); seen.push(...r.drain().map((q) => q.type)); }
   assert.ok(Math.abs(me.car.fuel - fuel) < 0.1 && Math.abs(me.car.fuel - bot.car.fuel) < 0.1, `player ${me.car.fuel.toFixed(1)} L, bot ${bot.car.fuel.toFixed(1)} L`); assert.equal(me.stops, 0); assert.ok(!seen.includes('pit'));

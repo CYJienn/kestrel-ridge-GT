@@ -34,7 +34,7 @@ test('players and bots share the places in a room', () => {
 
 test('qualifying decides the grid, then the race runs until the last car is home', () => {
   const r = open({ max: 4, laps: 1 }), a = r.join('Ana'), b = r.join('Ben'); r.room.message(a, { t: 'bot', n: 1 }); const bot = r.room.data.seats.find((s) => s.bot).id;
-  r.room.message(a, { t: 'start' }); assert.equal(r.room.phase, 'qualify'); assert.deepEqual(S(r).entries.map((e) => e.id), [a, b, bot], 'players leave the pits first');
+  r.room.message(a, { t: 'start' }); assert.equal(r.room.phase, 'qualify'); assert.deepEqual(S(r).entries.map((e) => e.id), [a, b, bot], 'players are in front');
   assert.deepEqual(r.room.runners, [a, b, a], 'the host drives the bots');
   finish(r, [[a, 101], [b, 99]]); assert.equal(r.room.phase, 'qualify', 'waits for everyone'); finish(r, [[bot, 100]]);
   assert.equal(r.room.phase, 'race'); assert.deepEqual(S(r).entries.map((e) => e.id), [b, bot, a]); assert.equal(S(r).quali[0].time, 99);

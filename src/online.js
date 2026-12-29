@@ -1,5 +1,6 @@
 // A room as seen from this browser: follows the server from lobby to qualifying to race to results, and keeps the race in step.
 import { Connection } from './net/connection.js';
+import { LocalConnection } from './net/local.js';
 import { packCars, applyCars } from './net/cars.js';
 import { readCars, shortName, botName, botCode, CLOSED } from './net/protocol.js';
 import { ROSTER } from './sim/race.js';
@@ -19,12 +20,12 @@ export async function roomInfo(code) { const r = await fetch(`/api/rooms/${code}
 export const inviteLink = (code) => `${location.origin}${location.pathname}?room=${code}`;
 
 export class Online {
-  /** `game` is told about: roomChanged(), sessionStarted(), sessionEnded(results), roomClosed(text). */
-  constructor(game, code) {
-    this.game = game; this.code = code; this.id = 0; this.room = null; this.session = null; this.race = null; this.sent = 0; this.lost = false; this.rejoin = false; this.last = null;
-    this.conn = new Connection({
-      url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/rooms/${code}/ws`, token: seatToken(), me: () => game.profile,
-      on: { message: (m) => this.#message(m), cars: (b) => this.#cars(b), status: (s, text) => this.#status(s, text) },
+  /** `game` is told about: roomChanged(), sessionStarted(), sessionEnded(results), roomClosed(text). With `solo`, { settings, levels }, the room is run right here, without a server. */
+  constructor(game, code, solo = null) {
+    this.solo = !!solo; this.game = game; this.code = code; this.id = 0; this.room = null; this.session = null; this.race = null; this.sent = 0; this.lost = false; this.rejoin = false; this.last = null;
+    const on = { message: (m) => this.#message(m), cars: (b) => this.#cars(b), status: (s, text) => this.#status(s, text) }, me = () => game.profile;
+    this.conn = solo ? new LocalConnection({ me, on, ...solo }) : new Connection({
+      url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/rooms/${code}/ws`, token: seatToken(), me, on,
     });
   }
 
@@ -39,6 +40,7 @@ export class Online {
   clock() { return (this.conn.now() - this.session.base) / 1000; }
 
   #status(s, text) {
+    if (this.solo) return;
     if (s === 'closed') { this.game.roomClosed(text ?? CLOSED[4004]); return; }
     this.lost = s === 'lost'; if (s === 'open') { this.rejoin = true; if (document.hidden || !this.game.ready) this.send({ t: 'away', on: true }); } // someone else keeps our car on the road until we can drive
   }
