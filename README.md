@@ -29,11 +29,13 @@ The first command opens your browser to sign in to Cloudflare. The second prints
 1. **Create a room.** Choose the number of places (2 to 24), the laps, how long the others have after the winner (3 to 10 minutes), the weather and the light. Click − and +, or type a number.
 2. **Invite.** Copy the link and send it. Friends open it, enter a name, and are in. A six-character room code works too.
 3. **Get ready.** Everyone can paint their car: colors, pattern, finish, wheels and number. All cars drive the same. The host adds bots, which take up places like players do. Bots are numbered: `[Bot 1]` in the menus, `BO1` in the race. Each one has its own level: rookie, amateur, pro or elite.
-4. **Qualifying.** Everyone, bots included, drives one flying lap at the same time. The others are see-through ghosts, so nobody can knock you off. After one warning, each trip off the road adds 2 seconds. The times set the grid.
+4. **Qualifying.** Everyone, bots included, drives one flying lap. The field comes round the last corner in a line, the first player in front, and after a short countdown each driver takes over their own car. The clock starts at the line and stops there one lap later. Every car crosses the line equally fast, so the place in the line does not matter. The others are see-through ghosts, so nobody can knock you off. After one warning, each trip off the road adds 2 seconds. The times set the grid.
 5. **Grid.** The result is shown for about 13 seconds. The host can skip the wait. So can the players, if more than half of them vote for it.
 6. **Race.** Once the winner is home, a countdown starts. Cars that are not home when it ends are out (DNF).
 7. **Watch.** After finishing you watch the cars that are still racing. Switch between them with the buttons on the screen, the left and right arrows, or A and D.
 8. **Results.** The leaderboard appears for everyone, with highlights of the race next to it: the start, overtakes, contacts, slides and finishes, with at least one clip of every car. Click a driver to see their clip.
+
+The number behind each driver in the list is the time to first place: how long ago the leader was at the same point of the track. It matches the gap in the result.
 
 Good to know:
 
@@ -42,15 +44,23 @@ Good to know:
 - **Late arrivals** watch the race that is on, and drive in the next one.
 - **No pause**: Esc opens a menu, but the race goes on.
 
+## Race solo
+
+**Race solo** works like a room of your own: up to 24 cars, numbered bots that each have their own level, qualifying, the grid, the time limit after the winner, watching the others, and highlights. It also has a practice session with an empty track. Differences to a room:
+
+- You can pause with Esc, and restart from qualifying.
+- After you finish, **Skip to the results** (or Enter) lets the rest of the race go by quickly.
+- Your setup is remembered for next time. It runs in your browser, so it does not count towards the free plan of the server.
+
 ## Controls
 
 | Action | Keyboard | Gamepad | Phone |
 | --- | --- | --- | --- |
 | Steer | A and D, or left and right arrows | Left stick | Slide your left thumb, or two buttons |
 | Throttle, brake | W and S, or up and down arrows | Triggers | Gas, Brake |
-| Swap view: behind the car or from the driver's seat | Q | Y | View |
+| Swap view: outside, with the camera you picked last, or from the driver's seat | F | Y | View |
 | Rear view at the bottom of the screen | Hold left Shift | | Hold Rear |
-| Shift up, down | E, F | Right and left bumper | + and − |
+| Shift up, down | Q, E | Right and left bumper | + and − |
 | Handbrake | Space | B | |
 | Back to the track | R | View | Reset |
 | Other cameras | C | | |
@@ -101,7 +111,7 @@ To pit, take the lane on the right before the main straight and stop in your box
 ## Where things are
 
 - `src/sim/`: physics, circuit, bots and race rules. No graphics code, so it also runs in Node. `remote.js` predicts cars driven on other computers. `replay.js` records a race and picks the highlights.
-- `src/net/`: the messages between browser and server, the connection with its shared clock, and car states.
+- `src/net/`: the messages between browser and server, the connection with its shared clock, and car states. `local.js` runs a room inside the browser for solo races.
 - `src/online.js`: follows a room from lobby to results.
 - `server/`: `room.js` has the rules of a room, `index.js` runs it on Cloudflare.
 - `src/render/`: sky, ground, scenery, cars, live reflections, effects and cameras. `maps.js` bakes the surface maps, `water.js` has rain, puddles and the road mirror, `shadows.js` soft shadows and light through leaves, and `fire.js` the exhaust flames. `model.js` turns the donor car into a GT racer and `car.js` paints it.
