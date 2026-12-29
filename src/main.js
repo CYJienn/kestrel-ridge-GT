@@ -20,15 +20,19 @@ import { installSoftShadows } from './render/shadows.js';
 import { WATER, RoadMirror, Rain } from './render/water.js';
 import { Flames } from './render/fire.js';
 import { Effects } from './render/effects.js';
+import { RearView } from './render/rearview.js';
 import { CameraRig, VIEWS } from './render/cameras.js';
 import { Sound } from './audio.js';
 import { Input } from './input.js';
+import { Touch } from './ui/touch.js';
+import { Recorder, Replay } from './sim/replay.js';
+import { keyNames } from './keys.js';
 import { Hud, fmt, esc } from './ui/hud.js';
-import { loadSettings, saveSettings } from './ui/screens.js';
+import { loadSettings } from './ui/screens.js';
 import { GameScreens } from './ui/rooms.js';
 import { Online, createRoom, roomInfo, inviteLink } from './online.js';
 import { loadProfile, saveProfile } from './profile.js';
-import { ROOM_DEFAULTS, cleanCode } from './net/protocol.js';
+import { ROOM_DEFAULTS, MAX_CARS, cleanCode } from './net/protocol.js';
 import { loadBest, saveBest } from './records.js';
 
 const WET = { dry: 0, damp: 0.5, wet: 1, rain: 0.8 }, RAIN = { rain: 0.7 };
@@ -45,7 +49,7 @@ const GRADE = {
 };
 
 class Game {
-  constructor() { this.s = loadSettings(); this.profile = loadProfile(); this.env = { weather: this.s.weather, time: this.s.time }; this.net = null; this.state = 'menu'; this.acc = 0; this.fps = 60; this.debug = false; this.scale = 1; this.slow = 0; this.t = 0; }
+  constructor() { this.s = loadSettings(); this.profile = loadProfile(); this.env = { weather: this.s.weather, time: this.s.time }; this.net = null; this.state = 'menu'; this.view = 'chase'; this.tvView = 'tv'; this.acc = 0; this.fps = 60; this.debug = false; this.scale = 1; this.slow = 0; this.t = 0; }
 
   async init() {
     const say = async (t) => { document.getElementById('load-text').textContent = t; await new Promise((r) => setTimeout(r, 16)); };
@@ -60,8 +64,9 @@ class Game {
     await say('Setting the light'); this.setSky();
     await say('Planting trees and building stands'); this.world = buildWorld(R, this.scene, this.track, this.noise, Q);
     await say('Rolling out the cars'); this.mirror = Q === 'low' ? null : new Reflections(R, this.scene, { size: Q === 'high' ? 256 : 128, faces: Q === 'high' ? 2 : 1 }); this.road = Q === 'low' ? null : new RoadMirror(R, this.scene, Q === 'high' ? 0.5 : 0.35); this.rain = new Rain(this.scene, { low: 2600, medium: 4200, high: 6000 }[Q]); this.fire = new Flames(this.scene, this.noise); this.rig = new CameraRig(this.track); this.fx = new Effects(this.scene, this.track); this.fx.light = this.sky.preset.lit ?? 1;
-    this.cockpit = buildCockpit(); this.sound = new Sound(); this.sound.volume = this.s.volume; this.input = new Input(); this.hud = new Hud(this.track);
-    this.screens = new GameScreens(this.s, { go: (k) => this.go(k), start: () => this.start(), resume: () => this.resume(), restart: () => this.start(), quit: () => this.menu(), telemetry: () => this.exportTelemetry(), setting: (k) => this.changed(k), bindWheel: (say2, stop) => this.input.bind(say2, stop) });
+    this.cockpit = buildCockpit(); this.sound = new Sound(); this.sound.volume = this.s.volume; this.input = new Input(); this.touch = new Touch(this.input, () => this.s.steer); this.rear = new RearView(R, this.scene, Q); this.hud = new Hud(this.track);
+    document.getElementById('watch').addEventListener('click', (e) => { const b = e.target.closest('[data-step]'); if (b) { this.stepTo = +b.dataset.step; b.blur(); } else if (e.target.closest('.now')) this.results0 = true; });
+    this.screens = new GameScreens(this.s, { go: (k) => this.go(k), start: () => this.start(), resume: () => this.resume(), restart: () => this.start(), quit: () => this.menu(), telemetry: () => this.exportTelemetry(), setting: (k) => this.changed(k), bindWheel: (say2, stop) => this.input.bind(say2, stop) }, this.input.map);
 
     const samples = { low: 0, medium: 2, high: 4 }[Q], rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples });
     this.comp = new EffectComposer(R, rt); this.comp.addPass(new RenderPass(this.scene, this.rig.cam)); if (Q !== 'low') this.comp.addPass((this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.2, 0.55, 1.35)));
@@ -99,7 +104,8 @@ class Game {
   setRace(opt) {
     this.fleet?.dispose();
     const race = (this.race = new Race(this.track, opt)), p = race.playerEntry; if (p && !p.livery) { p.livery = this.profile.car; p.num = this.profile.car.num; }
-    this.watching = !p; race.playerEntry ??= race.entries[0]; this.watched = null; this.stage = !!opt.parked; this.fleet = new CarFleet(this.scene, this.race.entries, this.noise, this.model, this.mirror); this.fresh = true; this.fleet.snapshot(); this.fx.clear(); this.fire.clear(); this.plane = null; this.rig.cut(); this.acc = 0;
+    this.watching = !p; race.playerEntry ??= race.entries[0]; this.watched = null; this.stage = !!opt.parked; this.fleet = new CarFleet(this.scene, this.race.entries, this.noise, this.model, this.mirror); this.fresh = true; this.fleet.snapshot(); this.fx.clear(); this.fire.clear(); this.plane = null; this.rig.cut(); this.rig.cam.clearViewOffset(); this.acc = 0;
+    this.replay = null; this.rec = race.opt.mode === 'race' && !opt.parked && !opt.aiPlayer ? new Recorder(race) : null; this.offFor = 0;
   }
 
   menu(keep = false) {
@@ -118,7 +124,7 @@ class Game {
   // --- Menus ---------------------------------------------------------------
 
   go(k) {
-    if (k === 'home') this.menu(); else if (k === 'solo') this.screens.solo(); else if (k === 'settings') this.screens.settings(); else if (k === 'garage') this.garage(() => this.menu());
+    if (k === 'home') this.menu(); else if (k === 'solo') this.screens.solo(); else if (k === 'settings') this.screens.settings(); else if (k === 'controls') this.screens.controls(() => this.screens.home()); else if (k === 'garage') this.garage(() => this.menu());
     else if (k === 'create') this.screens.create((this.newRoom ??= { ...ROOM_DEFAULTS }), this.profile, { name: (n) => this.rename(n), back: () => this.menu(), create: async () => { this.sound.start(); this.enter(await createRoom(this.newRoom)); } });
     else if (k === 'join') this.screens.join(null, this.profile, { back: () => this.menu(), find: async (code) => { const info = await roomInfo(code); if (!info) throw new Error('There is no room with that code. It may have closed.'); this.invited(info); } });
   }
@@ -151,56 +157,67 @@ class Game {
   /** Someone joined, left or changed something. */
   roomChanged() {
     const N = this.net; if (!N?.room || N.live || N.room.phase !== 'lobby') return; const seats = N.room.seats, open = this.screens.open;
+    if (this.replay && open === 'Results') return; // the cars of the last race are still on show
     this.setEnv(N.room.settings);
     if (this.parked !== seats.map((q) => q.id).join()) this.park(seats);
     else for (const q of seats) { const e = this.race.entries.find((x) => x.id === q.id); if (e && !q.bot && !e.player && JSON.stringify(e.livery) !== JSON.stringify(q.car)) this.fleet.repaint(e, q.car); }
-    if (open !== 'Your car' && open !== 'Results') this.lobby();
+    if (open !== 'Your car' && open !== 'Results' && open !== 'Controls') this.lobby();
   }
   lobby() {
     const N = this.net, link = inviteLink(N.code); this.results = null;
     this.screens.lobby(N, this.profile, {
       copy: async (b) => { try { await navigator.clipboard.writeText(link); b.textContent = 'Copied'; } catch { document.getElementById('link').select(); b.textContent = document.execCommand('copy') ? 'Copied' : 'Press Ctrl+C'; } setTimeout(() => { b.textContent = 'Copy link'; }, 1800); },
-      bot: () => N.send({ t: 'bot', n: 1 }), fill: () => N.send({ t: 'bot', n: 16 }), kick: (id) => N.send({ t: 'kick', id }), set: (settings) => N.send({ t: 'set', settings }),
-      garage: () => this.garage(() => { this.screens.close(); this.roomChanged(); }), start: () => N.send({ t: 'start' }), ready: () => N.send({ t: 'ready', on: !N.seat?.ready }), leave: () => this.leaveRoom(),
+      bot: () => N.send({ t: 'bot', n: 1 }), fill: () => N.send({ t: 'bot', n: MAX_CARS }), level: (id, level) => N.send({ t: 'level', id, level }), kick: (id) => N.send({ t: 'kick', id }), set: (settings) => N.send({ t: 'set', settings }),
+      garage: () => this.garage(() => { this.screens.close(); this.roomChanged(); }), controls: () => this.screens.controls(() => { this.screens.close(); this.roomChanged(); }), start: () => N.send({ t: 'start' }), ready: () => N.send({ t: 'ready', on: !N.seat?.ready }), leave: () => this.leaveRoom(),
     }, link);
   }
   say(text) { if (this.screens.open === 'Room') this.screens.lobbyNote(text); }
 
   sessionStarted(S, opt) {
     this.setEnv(S.settings); this.parked = null; this.results = null; this.screens.close(); this.sound.start(); this.setRace(opt); this.drive(); this.litN = null;
-    if (S.kind === 'race' && this.race.clock < -1) { this.screens.gridLaps = S.settings.laps; this.screens.grid(this.race, S.quali, this.net.id); this.gridUp = true; this.focus = this.race.playerEntry; this.hud.show(false); this.input.capture = false; } else this.gridUp = false;
+    if (S.kind === 'race' && this.race.clock < -1) { const N = this.net; this.screens.gridLaps = S.settings.laps; this.screens.grid(this.race, S.quali, N.id, { host: N.host, skip: () => N.send({ t: 'skip' }) }); this.gridUp = true; this.focus = this.race.playerEntry; this.hud.show(false); this.input.capture = false; } else this.gridUp = false;
     return this.race;
   }
+  /** Players want to cut the wait on the grid short. */
+  votes(m) { if (this.gridUp) this.screens.gridVotes(m, this.net.id, this.net.host); }
   /** The server gave us the wheel: at the start, or after our car was driven for us while we were gone. */
   inControl() { this.applyAids(); this.input.steer = this.input.thr = this.input.brk = 0; this.rig.cut(); if (this.race.running && this.race.playerEntry.lap > 0) this.hud.note('You are back in the car', 'good'); }
   finished(e) { if (e.player) this.finishT = 0; if (!e.bot && this.race.opt.mode === 'race') { this.race.order.sort((a, b) => b.done - a.done || (a.done ? a.total - b.total : 0)); this.hud.note(`${e.name} finished P${this.race.order.indexOf(e) + 1}`); } }
   retired(e) { this.hud.note(`${e.name} left the race`, 'warn'); }
   sessionEnded(results) {
     this.screens.close(); this.parked = null; if (!this.net.room) return;
-    if (!results) return; this.results = results; this.park(this.net.room.seats);
+    if (!results) return; this.results = results; const R = this.race, order = results.rows.map((q) => R.entries.find((e) => e.id === q.id)).filter(Boolean); this.offTrack();
+    if (!R.opt.net || !this.playback(order)) this.park(this.net.room.seats);
     this.screens.roomResults(results, this.net.id, this.net.host, { lobby: () => { this.screens.close(); this.roomChanged(); }, leave: () => this.leaveRoom() });
+    if (this.replay) this.screens.reel(this.replay, (k) => this.replay.play(k));
   }
+
+  /** Show the best moments of the race that just ended next to the results, over and over. False if there is nothing to show. */
+  playback(order) { const clips = this.rec?.clips(order) ?? []; if (!clips.length) return false; this.replay = new Replay(this.rec, clips); this.fleet.snapshot(); this.fx.clear(); return true; }
 
   // --- Driving ---------------------------------------------------------------
 
   start() {
     const s = this.s; this.sound.start(); this.setEnv(s); this.screens.close(); this.setRace({ mode: s.mode, laps: s.laps, rivals: s.rivals, level: s.level, wear: s.wear, seed: (Math.random() * 1e6) | 0 }); this.applyAids(); this.drive();
-    this.hud.hint(s.mode === 'race' ? 'Hold the brake. Go when the red lights go out.' : ''); setTimeout(() => { if (!this.net) this.hud.hint(''); }, 7000);
+    this.tip(s.mode === 'race' ? 'Hold the brake. Go when the red lights go out.' : '');
   }
   drive() {
-    this.state = 'drive'; this.overlay = false; this.gridUp = false; this.skipWait = false; this.hud.show(true); this.hud.watch(null); this.hud.hint(''); this.hud.rows.length = 0; document.getElementById('tower').replaceChildren(); this.hud.secState = ['', '', '']; this.hud.sec.forEach((q) => (q.className = '')); this.view = this.s.view; this.input.capture = true; this.input.steer = 0; this.input.pressed.clear();
+    this.state = 'drive'; this.overlay = false; this.gridUp = false; this.skipWait = false; this.hud.show(true); this.hud.watch(null); this.hud.hint(''); this.hud.rows.length = 0; document.getElementById('tower').replaceChildren(); this.hud.secState = ['', '', '']; this.hud.sec.forEach((q) => (q.className = '')); this.tvView = 'tv'; this.input.capture = true; this.input.steer = 0; this.input.pressed.clear();
     this.tele = { cur: [], last: null, best: null, laps: [] }; this.ref = null; try { this.ref = loadBest(this.env.weather); } catch { /* private mode */ }
     this.finishT = 0; document.getElementById('view').focus({ preventScroll: true });
   }
+  /** A line of help that goes away by itself. */
+  tip(text, s = 7) { this.hud.hint(text); this.tipT = text ? s : 0; }
   /** Online, Esc opens a menu but the race goes on. */
   roomMenu() {
     this.overlay = true; this.input.capture = false; const N = this.net, back = () => { this.overlay = false; this.input.capture = true; this.screens.close(); document.getElementById('view').focus({ preventScroll: true }); };
-    this.screens.roomPause(N.session?.kind, N.host, { resume: back, leave: () => this.leaveRoom(), stop: () => { back(); N.send({ t: 'stop' }); } });
+    this.screens.roomPause(N.session?.kind, N.host, { resume: back, leave: () => this.leaveRoom(), controls: () => this.screens.controls(() => this.roomMenu()), stop: () => { back(); N.send({ t: 'stop' }); } });
   }
-  pause() { if (this.state !== 'drive') return; if (this.net) { if (!this.gridUp) this.roomMenu(); return; } this.state = 'paused'; this.input.capture = false; this.screens.pause({ trace: this.tele.last ? { last: this.tele.last, best: this.tele.best, L: this.track.L } : null }); }
+  pause() { if (this.state !== 'drive') return; if (this.net) { if (!this.gridUp) this.roomMenu(); return; } this.state = 'paused'; this.input.capture = false; this.pauseMenu(); }
+  pauseMenu() { this.screens.pause({ controls: () => this.screens.controls(() => this.pauseMenu()), trace: this.tele.last ? { last: this.tele.last, best: this.tele.best, L: this.track.L } : null }); }
   resume() { this.screens.close(); this.state = 'drive'; this.input.capture = true; this.last = performance.now(); document.getElementById('view').focus({ preventScroll: true }); }
 
-  resize() { const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio, { low: 0.8, medium: 1.1, high: 1.6 }[this.s.quality]) * this.scale; this.renderer.setPixelRatio(pr); this.renderer.setSize(w, h, false); this.comp.setPixelRatio(pr); this.comp.setSize(w, h); this.bloom?.setSize(w * pr * 0.5, h * pr * 0.5); this.rig.cam.aspect = w / h; this.rig.cam.updateProjectionMatrix(); this.fx.pm.uniforms.uH.value = h * pr; this.road?.resize(w * pr, h * pr); this.pxH = h * pr; }
+  resize() { const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio, (matchMedia('(pointer: coarse)').matches ? { low: 1.25, medium: 1.6, high: 2 } : { low: 0.8, medium: 1.1, high: 1.6 })[this.s.quality]) * this.scale; this.renderer.setPixelRatio(pr); this.renderer.setSize(w, h, false); this.comp.setPixelRatio(pr); this.comp.setSize(w, h); this.bloom?.setSize(w * pr * 0.5, h * pr * 0.5); this.rig.cam.aspect = w / h; this.rig.cam.updateProjectionMatrix(); this.fx.pm.uniforms.uH.value = h * pr; this.road?.resize(w * pr, h * pr); this.pxH = h * pr; }
 
   frame(now) {
     const gap = Math.max(0.001, (now - this.last) / 1000), dt = Math.min(0.1, gap); // a frame's timestamp can predate `last`
@@ -213,15 +230,19 @@ class Game {
   update(dt) {
     const I = this.input, drive = this.state === 'drive';
     I.poll(); if (this.net) document.getElementById('net').hidden = !this.net.lost;
-    if (I.hit('Escape', 'KeyP')) { if (drive && this.overlay) document.querySelector('[data-a=resume]')?.click(); else if (drive) this.pause(); else if (this.state === 'paused') this.resume(); }
+    this.touch.update(drive && !this.overlay && !this.gridUp, this.seated && this.race.playerEntry.player, this.s.auto); if (this.tipT > 0 && (this.tipT -= dt) <= 0) this.hud.hint('');
+    if (I.key('Escape') || I.hit('pause')) { if (drive && this.overlay) document.querySelector('#screens .go')?.click(); else if (drive) this.pause(); else if (this.state === 'paused') this.resume(); }
     if (this.state === 'paused') return;
+    if (this.replay) { const k = this.replay.k; this.fleet.snapshot(); if (this.screens.open === 'Results') { if (I.key('ArrowLeft')) this.replay.play(k - 1); if (I.key('ArrowRight')) this.replay.play(k + 1); } this.replay.update(dt); this.acc = DT; this.screens.reelTick(this.replay); this.fx.update(dt); return; }
     const me = this.race.playerEntry, car = me.car, net = this.net?.live ? this.net : null, hands = drive && me.player && !me.driver && !me.remote;
     if (net) this.sessionClock();
     if (drive && this.seated) {
-      if (I.hit('KeyC')) { this.s.view = this.view = VIEWS[(VIEWS.indexOf(this.view) + 1) % VIEWS.length]; saveSettings(this.s); this.rig.cut(); }
-      if (I.hit('KeyR') && hands && this.race.running && me.released) { this.race.recover(car); me.invalid = true; this.rig.cut(); I.steer = 0; }
-      if (I.hit('KeyT', 'F3')) { this.debug = !this.debug; document.getElementById('debug').hidden = !this.debug; }
-      if (I.hit('BracketLeft', 'BracketRight')) car.brakeBias = clamp(car.brakeBias + (I.hit('BracketRight') ? 0.005 : -0.005), 0.48, 0.68);
+      if (I.hit('view')) { this.view = this.view === 'cockpit' ? 'chase' : 'cockpit'; this.rig.cut(); }
+      if (I.hit('cams')) { this.view = VIEWS[(VIEWS.indexOf(this.view) + 1) % VIEWS.length]; this.rig.cut(); }
+      if (I.hit('reset') && hands && this.race.running && me.released) { this.race.recover(car); me.invalid = true; this.rig.cut(); I.steer = 0; this.tip(''); this.offFor = 0; }
+      if (I.hit('debug') || I.key('F3')) { this.debug = !this.debug; document.getElementById('debug').hidden = !this.debug; }
+      if (I.hit('biasF', 'biasR')) car.brakeBias = clamp(car.brakeBias + (I.hit('biasF') ? 0.005 : -0.005), 0.48, 0.68);
+      if (hands) this.stuck(car, dt);
     }
     if (net) { const behind = net.clock() - this.race.clock; if (behind > 0.5) this.race.skip(behind - DT); this.acc = clamp(net.clock() - this.race.clock, 0, 0.5); }
     else this.acc = Math.min(this.acc + dt, DT * 10);
@@ -230,35 +251,46 @@ class Game {
       this.fleet.snapshot();
       if (hands && this.overlay) Object.assign(car.ctl, { throttle: 0, brake: 0, steer: 0, handbrake: 0 });
       else if (hands && !me.driver) { const sh = I.apply(car, DT, this.s); if (sh.up) this.doShift(car, 1); if (sh.down) this.doShift(car, -1); }
-      this.race.step(DT); this.fx.emit(this.race.cars, this.rig.cam.position, DT); this.events(); if (drive && me.player) this.record(DT); this.acc -= DT; n++;
+      this.race.step(DT); this.rec?.tick(); this.fx.emit(this.race.cars, this.rig.cam.position, DT); this.events(); if (drive && me.player) this.record(DT); this.acc -= DT; n++;
     }
     net?.update();
     if (drive) {
       const w = car.wheels; if (hands) I.rumble(car.absActive ? 0.25 : 0, Math.max(0, ...w.map((q) => (q.surf.type === 1 ? 0.55 : q.surf.type === 2 || q.surf.type === 3 ? 0.35 : 0))) * clamp(car.speed / 20, 0, 1));
-      if (me.done) this.finishT += dt; if (!this.seated) this.follow(dt);
+      if (me.done) this.finishT += dt; if (!this.seated) this.follow(dt); this.hud.timer(net ? net.left : null);
       // Alone, the results come once the last bot is home, or sooner if you do not want to wait. Online, the server says when.
-      if (!net && me.done && I.hit('Enter')) this.skipWait = true;
-      if (!net && me.done && this.finishT > 4 && (this.skipWait || this.race.entries.every((e) => e.done))) { if (this.screens.open !== 'Results') { this.screens.results(this.race); this.hud.show(false); } else if ((this.resT = (this.resT || 0) + dt) > 0.5) { this.resT = 0; this.screens.fillResults(this.race); } }
+      if (!net && me.done && (I.key('Enter') || this.results0)) this.skipWait = true; this.results0 = false;
+      if (!net && me.done && this.finishT > 4 && (this.skipWait || this.race.entries.every((e) => e.done))) { 
+        if (this.screens.open !== 'Results') { this.screens.results(this.race); this.hud.show(false); } else if ((this.resT = (this.resT || 0) + dt) > 0.5) { this.resT = 0; this.screens.fillResults(this.race); }
+        if (this.race.entries.every((e) => e.done)) { this.screens.fillResults(this.race); if (this.playback(this.race.order)) this.screens.reel(this.replay, (k) => this.replay.play(k)); else this.rec = null; this.offTrack(); }
+      }
     }
     this.fx.update(dt);
   }
   /** In your own car, as opposed to watching the others because you have finished or joined too late. */
   get seated() { const me = this.race.playerEntry; return !this.watching && !(me.done && this.finishT > 4); }
 
+  /** Off the road and hardly moving: say how to get back. */
+  stuck(car, dt) {
+    const R = this.race, off = R.running && car.speed < 9 && !R.inPitLane(car) && car.wheels.filter((w) => w.surf.type === 2 || w.surf.type === 3).length > 2; this.offFor = off ? this.offFor + dt : 0;
+    if (off && this.offFor > 1.6 && this.offFor - dt <= 1.6) this.tip(this.touch.on ? 'Tap Reset to get back on the track.' : `Press ${keyNames(this.input.map, 'reset')} to get back on the track.`, 4);
+  }
+
   /** Countdown on the grid screen and before a qualifying lap. */
   sessionClock() {
     const R = this.race, me = R.playerEntry;
-    if (this.gridUp) { this.screens.gridIn(R.hold - R.clock); if (R.clock > -1) { this.gridUp = false; this.screens.close(); this.hud.show(true); this.input.capture = true; this.rig.cut(); if (me.player) { this.hud.hint('Hold the brake. Go when the red lights go out.'); setTimeout(() => this.hud.hint(''), 7000); } } }
-    if (R.opt.mode === 'qualify' && me.player && !me.released) { const left = Math.max(1, Math.ceil(me.release - R.clock)); this.hud.hint(`Qualifying: one flying lap, starting at speed in ${left}`); if (left <= 3 && left !== this.beeped) { this.beeped = left; this.sound.beep(520); } }
+    if (this.gridUp) { this.screens.gridIn(R.hold - R.clock); if (R.clock > -1) { this.gridUp = false; this.screens.close(); this.hud.show(true); this.input.capture = true; this.rig.cut(); if (me.player) this.tip('Hold the brake. Go when the red lights go out.'); } }
+    if (R.opt.mode === 'qualify' && me.player && !me.released) { const left = Math.max(1, Math.ceil(me.release - R.clock)); this.hud.hint(`Qualifying: one flying lap, starting at speed in ${left}. The others are ghosts, so you cannot hit them.`); if (left <= 3 && left !== this.beeped) { this.beeped = left; this.sound.beep(520); } }
   }
 
   /** Watch the cars that are still racing. Left and right pick another one. */
   follow(dt) {
-    const R = this.race, I = this.input, on = R.order.filter((e) => !e.gone && e.released), run = on.filter((e) => !e.done), step = I.hit('ArrowRight', 'KeyD') ? 1 : I.hit('ArrowLeft', 'KeyA') ? -1 : 0; let w = this.watched;
-    if (step && on.length) { w = on[(on.indexOf(w) + step + on.length) % on.length]; this.doneT = -1e9; } else if (w?.done || w?.gone) { if ((this.doneT = (this.doneT ?? 0) + dt) > 3) w = null; }
+    const R = this.race, I = this.input, on = R.order.filter((e) => !e.gone && e.released), run = on.filter((e) => !e.done), step = this.stepTo || (I.key('ArrowRight', 'KeyD') ? 1 : I.key('ArrowLeft', 'KeyA') ? -1 : 0), pick = run.length ? run : on; let w = this.watched; this.stepTo = 0;
+    if (I.hit('view', 'cams')) { this.tvView = this.tvView === 'tv' ? 'far' : 'tv'; this.rig.cut(); }
+    // Only the cars that are still racing take turns. From a car that has just finished, the next one is the first of them.
+    if (step && pick.length) { const k = pick.indexOf(w); w = pick[k < 0 ? (step > 0 ? 0 : pick.length - 1) : (k + step + pick.length) % pick.length]; this.doneT = 0; } else if (w?.done || w?.gone) { if ((this.doneT = (this.doneT ?? 0) + dt) > 3) w = null; }
     if (!w) { w = run[0] ?? on[0] ?? R.playerEntry; this.doneT = 0; } if (w !== this.watched) { this.watched = w; this.rig.cut(); }
     const n = run.length, quali = R.opt.mode === 'qualify', me = R.playerEntry, got = !me.player ? 'You joined during a race. You are in the next one.' : quali ? `Your lap: ${fmt(me.total)}, P${me.pos} so far.` : `You finished P${me.pos}.`;
-    this.hud.watch(`<b>${esc(w.name)}</b><span>${got} ${n ? `Waiting for ${n === 1 ? esc(run[0].name) : `${n} cars`} to finish.` : 'Everyone is home.'}</span><span>\u2190 \u2192 to watch another car${this.net ? '' : ', Enter for the results so far'}</span>`);
+    this.hud.watch(`<b>${quali ? '' : `P${w.pos} `}${esc(w.name)}</b><span>${got} ${n ? `Waiting for ${n === 1 ? esc(run[0].name) : `${n} cars`} to finish.` : 'Everyone is home.'}</span>${this.touch.on ? '' : `<span>${n > 1 ? '\u2190 \u2192 or A D for another car, ' : ''}${keyNames(I.map, 'view')} for another view</span>`}`, !this.net);
   }
 
   doShift(car, d) { if (car.shift(d)) this.sound.burst(d > 0 ? 900 : 600, 0.05, 0.16, 'bandpass'); }
@@ -266,7 +298,7 @@ class Game {
   events() {
     const me = this.race.playerEntry, H = this.hud, live = this.state === 'drive';
     for (const e of this.race.drain()) {
-      if (e.type === 'hit') { if (e.v > 2.2) this.fx.sparks(e.x, e.y - 0.1, e.z, e.v); if (live && me.player && (e.car === me.car || e.other === me.car)) { this.sound.impact(e.v); this.rig.shake = Math.min(3, this.rig.shake + e.v * 0.18); } continue; }
+      if (e.type === 'hit') { if (e.other) this.rec?.hit(e.car, e.other, e.v); if (e.v > 2.2) this.fx.sparks(e.x, e.y - 0.1, e.z, e.v); if (live && me.player && (e.car === me.car || e.other === me.car)) { this.sound.impact(e.v); this.rig.shake = Math.min(3, this.rig.shake + e.v * 0.18); } continue; }
       if (!live) continue; const mine = e.entry === me && me.player, quali = this.race.opt.mode === 'qualify'; this.net?.report(e);
       if (e.type === 'go') { this.world.setLights(0); H.lights(0, false); H.hint(''); if (this.race.time < 1) { H.note('Go', 'good', 1300); this.sound.beep(980, 0.5); } }
       else if (e.type === 'release' && mine) { H.hint(''); H.note('Your flying lap starts at the line', 'good', 3000); this.sound.beep(980, 0.5); this.rig.cut(); this.input.steer = 0; }
@@ -304,16 +336,17 @@ class Game {
   /** Where the names of the other players go on the screen. */
   nameTags(entry, cam) {
     cam.updateMatrixWorld(); const out = [], v = new THREE.Vector3();
-    for (const c of this.fleet.cars) { const e = c.e; if (e.bot || e === entry || e.gone) continue; const d = cam.position.distanceTo(c.pos); if (d > 160) continue; v.copy(c.pos); v.y += 1.05; v.project(cam); if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) continue; out.push({ key: e, text: e.name, x: (v.x + 1) * innerWidth / 2, y: (1 - v.y) * innerHeight / 2, k: clamp((160 - d) / 60, 0, 1) }); }
+    for (const c of this.fleet.cars) { const e = c.e, far = e.bot ? 60 : 160; if (e === entry || e.gone) continue; const d = cam.position.distanceTo(c.pos); if (d > far) continue; v.copy(c.pos); v.y += 1.05; v.project(cam); if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) continue; out.push({ key: e, text: e.bot ? e.code : e.name, kind: e.bot ? 'bot' : '', x: (v.x + 1) * innerWidth / 2, y: (1 - v.y) * innerHeight / 2, k: clamp((far - d) / (far * 0.4), 0, 1) }); }
     return out;
   }
 
   render(now, dt) {
-    const race = this.race, menu = this.state === 'menu' || this.gridUp, me = race.playerEntry, tv = menu || !this.seated, entry = menu ? this.focus : tv ? this.watched ?? me : me; let view = menu ? 'show' : tv ? 'tv' : this.view;
-    if (menu && !this.stage && !this.gridUp && this.menuT !== undefined && (this.menuT += dt) > 26) { this.menuT = 0; this.focus = race.order[0]; this.rig.cut(); } this.menuT ??= 0; if (this.state !== 'paused') this.t += dt;
-    const inside = view === 'cockpit'; this.fleet.update(clamp(this.acc / DT, 0, 1), { cockpit: inside ? entry : null, head: this.head, cam: this.rig.cam.position }); const c = this.fleet.cars.find((q) => q.e === entry), car = entry.car;
+    const race = this.race, menu = this.state === 'menu' || this.gridUp, me = race.playerEntry, play = this.replay, tv = menu || !this.seated, entry = play ? play.entry : menu ? this.focus : tv ? this.watched ?? me : me, view = play ? play.view : menu ? 'show' : tv ? this.tvView : this.view;
+    this.rig.zoom = play ? 0.72 : 1; if (play?.cut) { play.cut = false; this.rig.cut(); }
+    if (menu && !play && !this.stage && !this.gridUp && this.menuT !== undefined && (this.menuT += dt) > 26) { this.menuT = 0; this.focus = race.order[0]; this.rig.cut(); } this.menuT ??= 0; if (this.state !== 'paused') this.t += dt;
+    const inside = view === 'cockpit'; this.fleet.update(clamp(this.acc / DT, 0, 1), { cockpit: inside ? entry : null, head: this.head, cam: this.rig.cam.position, solid: entry }); const c = this.fleet.cars.find((q) => q.e === entry), car = entry.car;
     if (this.cockpit.parent !== c.root) c.root.add(this.cockpit); this.cockpit.visible = inside; const delta = menu ? null : this.delta(); if (inside) this.cockpit.userData.update(car, car.steer, this.t, { lap: Math.max(1, me.lap), delta });
-    if (this.state !== 'paused') this.rig.update(dt, car, c.pos, c.quat, view, this.state === 'drive' && this.input.keys.has('KeyV'));
+    if (this.state !== 'paused') this.rig.update(dt, car, c.pos, c.quat, view, this.state === 'drive' && this.input.on('back')); if (play || this.rig.cam.view?.enabled) this.aside(play);
     const cam = this.rig.cam, fwd = new THREE.Vector3(); cam.getWorldDirection(fwd); fwd.y = 0; fwd.normalize(); const size = view === 'tv' ? 60 : 46; this.sky.follow((tv ? c.pos.clone() : cam.position.clone().addScaledVector(fwd, size * 0.78)), size); this.sky.mat.uniforms.uTime.value = this.t; this.world.update(cam.position);
     this.fx.line.visible = !tv && this.s.line; this.fx.lineU.uS.value = car.proj.s; this.fx.lineU.uV.value = car.vf;
     this.grade.uniforms.uBlur.value = tv ? 0 : clamp((car.speed - 30) / 60, 0, 1) * (inside ? 0.022 : 0.05); this.grade.uniforms.uTime.value = this.t % 10;
@@ -325,6 +358,13 @@ class Game {
     if (this.mirror) { this.mirror.update(c.pos, [this.fleet.group, this.fx.line, this.rain.mesh, this.fire.mesh, ...this.world.mirror.hide], this.world.mirror.show, this.sky, this.fresh); this.fresh = false; }
     if (this.road && this.track.wet > 0) { const P = this.roadPlane(car); this.road.render(cam, P.p, P.n, [this.world.ribbon, this.fx.line, this.fx.skid, this.rain.mesh, ...this.world.mirror.hide], this.world.mirror.show, this.sky); }
     this.comp.render(dt);
+    const rear = this.state === 'drive' && this.seated && !this.overlay && !this.gridUp && this.input.on('mirror') ? RearView.frame(innerWidth, innerHeight) : null; this.hud.mirror(rear); if (rear) this.rear.render(c, rear, [this.fx.line, this.fx.points, this.rain.mesh, this.cockpit]);
+  }
+
+  /** Move the middle of the picture into the space that the results leave free. */
+  aside(on) {
+    const cam = this.rig.cam, w = innerWidth, h = innerHeight, box = on && document.querySelector('.results .side')?.getBoundingClientRect(); if (!box) { cam.clearViewOffset(); return; }
+    const wide = box.right < w * 0.8, x = wide ? -box.right / 2 : 0, y = wide ? 0 : Math.max(0, h - Math.max(box.top, h * 0.3)) / 2; if (cam.view?.enabled && cam.view.offsetX === x && cam.view.offsetY === y && cam.view.fullWidth === w && cam.view.fullHeight === h) return; cam.setViewOffset(w, h, x, y, w, h);
   }
 }
 

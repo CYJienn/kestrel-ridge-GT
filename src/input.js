@@ -1,30 +1,37 @@
 import { clamp } from './sim/math.js';
+import { loadKeys } from './keys.js';
 
 const load = () => { try { return JSON.parse(localStorage.getItem('krgt.wheel') || 'null'); } catch { return null; } };
 
-/** Keyboard, gamepad and steering wheel input, merged into one set of controls. */
+/** Keyboard, touch, gamepad and steering wheel input, merged into one set of controls. */
 export class Input {
   constructor() {
+    this.map = loadKeys(); this.touch = null; this.fired = new Set();
     this.keys = new Set(); this.pressed = new Set(); this.steer = 0; this.thr = 0; this.brk = 0; this.wheelMap = load(); this.device = 'keyboard'; this.prevB = {};
     addEventListener('keydown', (e) => {
       if (e.target.matches?.('input,select,textarea')) return;
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code) && this.capture) e.preventDefault();
+      if (this.capture && !e.ctrlKey && !e.metaKey && !e.altKey && (/^(Arrow|Space|Tab|Quote|Slash|Backspace|Page|Home|End)/.test(e.code))) e.preventDefault();
       if (!e.repeat) this.pressed.add(e.code); this.keys.add(e.code); this.device = 'keyboard';
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code)); addEventListener('blur', () => this.keys.clear());
   }
-  hit(...codes) { return codes.some((c) => this.pressed.has(c)); }
-  endFrame() { this.pressed.clear(); }
+  /** An action (see keys.js) that started this frame, from any device. */
+  hit(...ids) { return ids.some((id) => this.fired.has(id) || this.map[id]?.some((c) => this.pressed.has(c))); }
+  /** An action that is being held. */
+  on(id) { return !!this.touch?.held.has(id) || this.map[id].some((c) => this.keys.has(c)); }
+  /** Keys with a fixed meaning, like Escape. */
+  key(...codes) { return codes.some((c) => this.pressed.has(c)); }
+  endFrame() { this.pressed.clear(); this.fired.clear(); }
   pads() { return [...(navigator.getGamepads?.() ?? [])].filter(Boolean); }
 
   /** True once per press of a gamepad or wheel button. */
   #edge(p, i) { const k = p.index + ':' + i, d = !!p.buttons[i]?.pressed, was = this.prevB[k]; this.prevB[k] = d; return d && !was; }
 
-  /** Turns the gamepad's camera, pause and reset buttons into key presses. Call once a frame, before `hit`, also while paused. */
+  /** Reads the gamepad's view, menu and reset buttons. Call once a frame, before `hit`, also while paused. */
   poll() {
     for (const p of this.pads()) {
       if (p.mapping !== 'standard' || this.wheelMap?.id === p.id) continue;
-      for (const [i, code] of [[3, 'KeyC'], [9, 'Escape'], [8, 'KeyR']]) if (this.#edge(p, i)) this.pressed.add(code);
+      for (const [i, id] of [[3, 'view'], [9, 'pause'], [8, 'reset']]) if (this.#edge(p, i)) this.fired.add(id);
     }
   }
 
@@ -35,9 +42,9 @@ export class Input {
   }
 
   apply(car, dt, assist) {
-    const K = this.keys, on = (...c) => c.some((k) => K.has(k)), c = car.ctl; const out = { up: false, down: false };
-    const lim = Input.limit(car); let direct = null, thr = on('ArrowUp', 'KeyW') ? 1 : 0, brk = on('ArrowDown', 'KeyS') ? 1 : 0, hand = on('Space') ? 1 : 0;
-    let dig = (on('ArrowLeft', 'KeyA') ? 1 : 0) - (on('ArrowRight', 'KeyD') ? 1 : 0), analog = null;
+    const c = car.ctl, on = (id) => this.on(id), out = { up: false, down: false };
+    const lim = Input.limit(car); let direct = null, thr = on('gas') ? 1 : 0, brk = on('brake') ? 1 : 0, hand = on('hand') ? 1 : 0;
+    let dig = (on('left') ? 1 : 0) - (on('right') ? 1 : 0), analog = null; if (this.touch) { this.device = 'touch'; if (this.touch.steer != null) analog = this.touch.steer; }
 
     for (const p of this.pads()) {
       const m = this.wheelMap, edge = (i) => this.#edge(p, i);
@@ -52,8 +59,8 @@ export class Input {
       if (edge(5) || edge(0)) out.up = true; if (edge(4) || edge(2)) out.down = true;
       this.pad = p;
     }
-    // No Ctrl or Shift here: Ctrl+W closes the tab, and tapping Shift opens Sticky Keys on Windows.
-    if (on('KeyE') && !this.wasUp) out.up = true; this.wasUp = on('KeyE'); if (on('KeyQ') && !this.wasDn) out.down = true; this.wasDn = on('KeyQ');
+    // Never offer Ctrl for these: Ctrl+W closes the tab.
+    if (on('up') && !this.wasUp) out.up = true; this.wasUp = on('up'); if (on('down') && !this.wasDn) out.down = true; this.wasDn = on('down');
 
     if (direct != null) this.steer = direct;
     else {
@@ -65,7 +72,7 @@ export class Input {
     // Digital controls get a little help holding a slide; a wheel never does.
     if (direct == null && assist.countersteer && car.vf > 6) s += clamp(car.beta * 0.85 - car.wy * 0.012, -0.22, 0.22) / car.spec.steerMax;
     c.steer = clamp(s, -1, 1);
-    const digital = this.device === 'keyboard'; this.thr += clamp(thr - this.thr, -dt * 7, digital ? dt * 4.2 : 1); this.brk += clamp(brk - this.brk, -dt * 9, digital ? dt * 4.6 : 1);
+    const digital = this.device === 'keyboard' || this.device === 'touch'; this.thr += clamp(thr - this.thr, -dt * 7, digital ? dt * 4.2 : 1); this.brk += clamp(brk - this.brk, -dt * 9, digital ? dt * 4.6 : 1);
     c.throttle = this.thr; c.brake = this.brk; c.handbrake = hand;
     // Brake pedal selects reverse from a standstill in automatic.
     if (car.assist.auto) {

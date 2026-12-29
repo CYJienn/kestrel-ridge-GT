@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Track } from '../src/sim/track.js';
+import { Track, SURF } from '../src/sim/track.js';
+import { botCar } from '../src/liveries.js';
 import { KESTREL_RIDGE } from '../src/sim/circuit.js';
 import { Race, DT } from '../src/sim/race.js';
 import { packCars, applyCars } from '../src/net/cars.js';
@@ -43,8 +44,8 @@ test('a car can change hands in the middle of a race and still finish', () => {
   assert.ok(B.entries[0].done, 'finished on the second computer'); assert.equal(B.entries[0].laps.length, 1); assert.ok(B.entries[0].total > 85 && B.entries[0].total < 150, `${B.entries[0].total}`);
 });
 
-test('qualifying: one flying lap each, cars do not touch, and the clock decides', () => {
-  const r = new Race(track, { mode: 'qualify', level: 'pro', seed: 2, net: true, grid: grid(6, () => false).map((g, i) => ({ ...g, release: 3 + i * 2.5 })) }); let hits = 0, k = 0;
+test('qualifying: everyone at once, cars do not touch, and the clock decides', () => {
+  const r = new Race(track, { mode: 'qualify', level: 'pro', seed: 2, net: true, grid: grid(6, () => false).map((g, i) => ({ ...g, release: 3 })) }); let hits = 0, k = 0;
   r.step(DT); for (const e of r.entries) r.take(e, true); // cars are handed out while they wait in the pits
   while (!r.entries.every((e) => e.done) && k++ < 120 * 240) { r.step(DT); for (const q of r.drain()) if (q.type === 'hit' && q.other) hits++; }
   assert.ok(r.entries.every((e) => e.done && e.laps.length === 1), 'everyone sets one lap'); assert.equal(hits, 0);
@@ -72,6 +73,17 @@ test('damaged or foreign messages are refused', () => {
 
 test('names, cars and settings from other people are cleaned', () => {
   assert.equal(cleanName('  <img src=x onerror=alert(1)>  '), 'img src=x oner'); assert.equal(cleanName('\u0000 '), 'Driver'); assert.equal(cleanName('小明'), '小明'); assert.equal(shortName('小明 Lee'), '小明L');
-  assert.deepEqual(cleanSettings({ max: 99, laps: -3, weather: 'snow', level: 'pro', extra: 1 }), { max: 16, laps: 1, level: 'pro', weather: 'dry', time: 'midday', wear: 1 });
+  assert.deepEqual(cleanSettings({ max: 99, laps: -3, weather: 'snow', level: 'pro', extra: 1 }), { max: 24, laps: 1, limit: 3, level: 'pro', weather: 'dry', time: 'midday', wear: 1 });
   const c = cleanCar({ a: -5, b: 'x', num: 1000, st: 2.4 }); assert.equal(c.a, 0); assert.equal(c.num, 99); assert.equal(c.st, 2); assert.ok(Number.isInteger(c.b));
+});
+
+test('24 cars fit on the grid and in the pits, each with its own look', () => {
+  const r = new Race(track, { mode: 'race', laps: 1, net: true, goAt: 2, grid: grid(24, () => true).map((g, i) => ({ ...g, rosterId: i, level: ['rookie', 'elite'][i % 2] })) }); for (let i = 0; i < 120 * 40; i++) { r.step(DT); r.drain(); }
+  assert.ok(r.entries.every((e) => Number.isFinite(e.car.x) && e.progress > 300), 'all get away'); assert.equal(new Set(r.entries.map((e) => e.box)).size, 24); assert.ok(r.entries[1].ai.skill > r.entries[0].ai.skill + 0.05, 'levels per bot');
+  const cars = Array.from({ length: 23 }, (_, i) => botCar(i)); assert.equal(new Set(cars.map((c) => c.num)).size, 23); assert.ok(cars.every((c) => c.num >= 1 && c.num <= 99)); assert.equal(new Set(cars.map((c) => [c.a, c.b, c.st].join())).size, 23);
+});
+
+test('a car stuck in the gravel gets going again', () => {
+  const r = new Race(track, { mode: 'practice', seed: 1 }), c = r.playerEntry.car; let at = 0, side = 0; for (let s = 0; s < track.L && !side; s += 7) for (const d of [-11, 11]) { const p = track.worldAt(s, d); if (track.surface(p.x, p.z, -1, {}).type === SURF.GRAVEL) { at = s; side = d; break; } }
+  c.place(at, side, 0, 0); c.ctl.throttle = 1; c.ctl.brake = 0; let v = 0; for (let i = 0; i < 120 * 3; i++) { c.step(DT); if (c.wheels.filter((w) => w.surf.type === SURF.GRAVEL).length > 2) v = Math.max(v, c.speed); } assert.ok(v > 8, `${(v * 3.6).toFixed(0)} km/h`);
 });

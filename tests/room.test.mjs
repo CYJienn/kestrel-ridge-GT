@@ -26,7 +26,7 @@ test('the first player is the host, and only the host can change the room', () =
 });
 
 test('players and bots share the places in a room', () => {
-  const r = open({ max: 4 }), a = r.join('Ana'); r.room.message(a, { t: 'bot', n: 16 }); assert.equal(r.room.data.seats.length, 4);
+  const r = open({ max: 4 }), a = r.join('Ana'); r.room.message(a, { t: 'bot', n: 24 }); assert.equal(r.room.data.seats.length, 4);
   assert.deepEqual(r.join('Ben'), { error: 4003 }); const bot = r.room.data.seats.find((s) => s.bot); r.room.message(a, { t: 'kick', id: bot.id }); assert.ok(r.join('Ben') > 0);
   assert.equal(new Set(r.room.data.seats.filter((s) => s.bot).map((s) => s.rid)).size, 2, 'every bot is someone else');
   r.room.message(a, { t: 'set', settings: { max: 2 } }); assert.equal(r.room.data.settings.max, 4, 'nobody is thrown out by making the room smaller');
@@ -104,3 +104,32 @@ test('a stored room picks up where it was', () => {
 });
 
 test('two people with the same name can be told apart', () => { const r = open(); r.join('Ana', 'token-one'); r.join('Ana', 'token-two'); assert.deepEqual(r.room.data.seats.map((s) => s.name), ['Ana', 'Ana 2']); });
+
+test('a room holds up to 24, bots are numbered and each has its own level', () => {
+  const r = open({ max: 99, level: 'rookie' }), a = r.join('Ana'), b = r.join('Ben'); assert.equal(r.room.data.settings.max, 24); r.room.message(a, { t: 'bot', n: 1 }); r.room.message(a, { t: 'bot', n: 1, level: 'elite' }); r.room.message(a, { t: 'bot', n: 24 });
+  const bots = () => r.room.data.seats.filter((s) => s.bot); assert.equal(r.room.data.seats.length, 24); assert.equal(new Set(bots().map((s) => s.rid)).size, 22); assert.deepEqual(bots().slice(0, 3).map((s) => s.level), ['rookie', 'elite', 'rookie']);
+  r.room.message(a, { t: 'level', id: bots()[2].id, level: 'pro' }); r.room.message(b, { t: 'level', id: bots()[0].id, level: 'elite' }); r.room.message(a, { t: 'level', id: bots()[0].id, level: 'godlike' }); assert.deepEqual(bots().slice(0, 3).map((s) => s.level), ['rookie', 'elite', 'pro']);
+  r.room.message(a, { t: 'kick', id: bots()[0].id }); r.room.message(a, { t: 'start' }); assert.deepEqual(S(r).entries.map((e) => e.no).slice(0, 5), [0, 0, 1, 2, 3]); assert.deepEqual(S(r).entries.slice(2, 4).map((e) => e.level), ['elite', 'pro']);
+});
+
+/** Through qualifying to the starting grid. */
+const toGrid = (r, ids) => { r.room.message(ids[0], { t: 'start' }); finish(r, ids.map((id, k) => [id, 99 + k])); };
+
+test('the host can skip the wait on the grid', () => {
+  const r = open(), a = r.join('Ana'), b = r.join('Ben'); toGrid(r, [a, b]); const at = S(r).base; r.io.t += 2000; r.room.message(a, { t: 'skip' }); assert.ok(S(r).base < at - 5000); assert.equal(r.last(b, 'base').base, S(r).base);
+  const now = S(r).base; r.io.t += 100; r.room.message(a, { t: 'skip' }); assert.equal(S(r).base, now, 'only once');
+});
+
+test('without the host, more than half of the players must agree to skip', () => {
+  const r = open(), a = r.join('Ana'), b = r.join('Ben'), c = r.join('Cho'), d = r.join('Dee'); toGrid(r, [a, b, c, d]); const at = S(r).base, watcher = r.join('Fay');
+  r.room.message(b, { t: 'skip' }); r.room.message(b, { t: 'skip' }); assert.equal(S(r).base, at); assert.deepEqual([r.last(a, 'votes').have, r.last(a, 'votes').need], [1, 3], 'one vote each');
+  r.room.message(watcher, { t: 'skip' }); r.room.message(c, { t: 'skip' }); assert.equal(S(r).base, at, 'two of four is not a majority, and watchers do not count'); r.room.message(d, { t: 'skip' }); assert.ok(S(r).base < at);
+});
+
+test('after the winner the others have the time the host set, then they are out', () => {
+  const r = open({ laps: 1, limit: 1 }), a = r.join('Ana'), b = r.join('Ben'), c = r.join('Cho'); assert.equal(r.room.data.settings.limit, 3, 'three minutes at least'); r.room.message(a, { t: 'set', settings: { limit: 11 } }); assert.equal(r.room.data.settings.limit, 10); r.room.message(a, { t: 'set', settings: { limit: 4 } });
+  const drive = (s) => { for (let k = 0; k < s; k++) { r.io.t += 1000; for (const id of [a, b, c]) if (S(r)) r.room.binary(id, state(S(r).n, [idx(r, id)], id * 10)); } };
+  toGrid(r, [a, b, c]); drive(120); assert.equal(S(r).endAt, undefined, 'no countdown before the winner'); finish(r, [[b, 100]]); assert.equal(S(r).endAt, r.io.t + 240e3); assert.equal(r.last(a, 'end').at, S(r).endAt);
+  drive(60); finish(r, [[c, 160]]); assert.equal(r.room.phase, 'race'); drive(175); assert.equal(r.room.phase, 'race'); drive(8); assert.equal(r.room.phase, 'lobby');
+  assert.deepEqual(r.last(b, 'results').results.rows.map((q) => [q.id, q.done]), [[b, true], [c, true], [a, false]]);
+});

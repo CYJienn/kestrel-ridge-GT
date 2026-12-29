@@ -6,23 +6,42 @@ globalThis.addEventListener = () => {};
 globalThis.localStorage = { getItem: () => null, setItem() {} };
 Object.defineProperty(globalThis, 'navigator', { value: { getGamepads: () => pads }, configurable: true });
 const { Input } = await import('../src/input.js');
+const { loadKeys, saveKeys, assign } = await import('../src/keys.js');
 
 const pad = (...down) => ({ index: 0, id: 'pad', mapping: 'standard', axes: [0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down.includes(i), value: down.includes(i) ? 1 : 0 })) });
 /** One frame in the game's order: poll, read the keys, clear them. */
-const frame = (input, ...down) => { pads = [pad(...down)]; input.poll(); const got = ['KeyC', 'Escape', 'KeyR'].filter((c) => input.hit(c)); input.endFrame(); return got; };
+const frame = (input, ...down) => { pads = [pad(...down)]; input.poll(); const got = ['view', 'pause', 'reset'].filter((c) => input.hit(c)); input.endFrame(); return got; };
 
-test('Y, Menu and View on a gamepad change camera, pause and reset', () => {
+test('Y, Menu and View on a gamepad change the view, pause and reset', () => {
   const input = new Input();
   assert.deepEqual(frame(input), []);
-  assert.deepEqual(frame(input, 3), ['KeyC']);
-  assert.deepEqual(frame(input, 9), ['Escape']);
-  assert.deepEqual(frame(input, 8), ['KeyR']);
+  assert.deepEqual(frame(input, 3), ['view']);
+  assert.deepEqual(frame(input, 9), ['pause']);
+  assert.deepEqual(frame(input, 8), ['reset']);
 });
 
 test('holding a gamepad button counts once', () => {
   const input = new Input();
-  assert.deepEqual(frame(input, 9), ['Escape']);
+  assert.deepEqual(frame(input, 9), ['pause']);
   assert.deepEqual(frame(input, 9), []);
   assert.deepEqual(frame(input), []);
-  assert.deepEqual(frame(input, 9), ['Escape']);
+  assert.deepEqual(frame(input, 9), ['pause']);
+});
+
+test('keys can be changed, and a key never does two things', () => {
+  const keys = loadKeys(null); assert.deepEqual(keys.view, ['KeyQ']); assert.deepEqual(keys.mirror, ['ShiftLeft']);
+  const all = Object.values(keys).flat(); assert.equal(new Set(all).size, all.length, 'defaults do not clash');
+  assert.equal(assign(keys, 'view', 0, 'KeyR'), 'reset'); assert.deepEqual([keys.view, keys.reset], [['KeyR'], ['KeyQ']], 'the two swap');
+  assert.equal(assign(keys, 'hand', 1, 'KeyX'), null); assert.deepEqual(keys.hand, ['Space', 'KeyX']);
+  assert.equal(assign(keys, 'mirror', 1, 'KeyX'), 'hand'); assert.deepEqual([keys.hand, keys.mirror], [['Space'], ['ShiftLeft', 'KeyX']]);
+  assign(keys, 'gas', 0, 'ArrowUp'); assert.deepEqual(keys.gas, ['ArrowUp', 'KeyW']); assert.equal(new Set(Object.values(keys).flat()).size, Object.values(keys).flat().length);
+  const box = { v: null, getItem() { return this.v; }, setItem(k, v) { this.v = v; } }; saveKeys(keys, box); assert.deepEqual(loadKeys(box), keys);
+  box.v = JSON.stringify({ gas: ['F5', 'KeyW', 7], view: 'x' }); assert.deepEqual([loadKeys(box).gas, loadKeys(box).view], [['KeyW'], ['KeyQ']], 'nonsense is ignored');
+});
+
+test('touch steering, pedals and held buttons drive the car', () => {
+  pads = []; const input = new Input(), car = { ctl: {}, vf: 10, speed: 10, gear: 2, beta: 0, wy: 0, assist: { auto: true }, spec: { a: 1.4, b: 1.3, steerMax: 0.42, anglePeak: 0.128 } };
+  input.touch = { steer: 1, held: new Set(['gas', 'mirror']) }; for (let i = 0; i < 120; i++) input.apply(car, 1 / 120, {});
+  assert.ok(car.ctl.steer > 0.3, 'steers left'); assert.equal(car.ctl.throttle, 1); assert.ok(input.on('mirror')); input.touch = { steer: null, held: new Set(['brake']) }; for (let i = 0; i < 120; i++) input.apply(car, 1 / 120, {});
+  assert.ok(Math.abs(car.ctl.steer) < 0.01); assert.equal(car.ctl.brake, 1);
 });
