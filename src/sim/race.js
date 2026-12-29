@@ -254,7 +254,9 @@ export class Race {
   }
 
   #rank() {
-    this.order.sort((a, b) => (a.gone !== b.gone ? a.gone - b.gone : a.released !== b.released ? b.released - a.released : a.done && b.done ? a.total - b.total : a.done ? -1 : b.done ? 1 : b.progress - a.progress));
+    // Alone against bots, a lapped car is home after fewer laps, so laps count before time. A car still on its way gets one more.
+    const laps = (e) => (this.opt.mode === 'race' && !this.opt.net ? e.laps.length + (e.done ? 0 : 1) : 0);
+    this.order.sort((a, b) => (a.gone !== b.gone ? a.gone - b.gone : a.released !== b.released ? b.released - a.released : !a.done && !b.done ? b.progress - a.progress : laps(b) - laps(a) || (a.done && b.done ? a.total - b.total : a.done ? -1 : 1)));
     const lead = this.order[0];
     this.order.forEach((e, i) => {
       e.pos = i + 1;

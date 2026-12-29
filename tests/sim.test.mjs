@@ -61,6 +61,16 @@ test('driving on after the flag leaves the results alone', () => {
   assert.ok(flag, 'the race should finish'); assert.equal(late, 0); assert.deepEqual(r.entries.map((e) => [e.best, e.laps.length, ...e.bestSectors]), flag);
 });
 
+test('a lapped car is placed behind every car that drove more laps', () => {
+  const r = new Race(track, { mode: 'race', rivals: 3, laps: 3, level: 'pro', seed: 9, aiPlayer: true }), me = r.playerEntry; let k = 0;
+  // Just ahead of the leader on the road but a lap down, the player crosses the line right behind the winner and before the rest.
+  while (!r.entries.some((e) => e.lap === 3) && k++ < 120 * 300) { r.step(DT); r.drain(); }
+  const lead = r.order.find((e) => e !== me); me.car.place((lead.car.proj.s + track.L - 12) % track.L, 0, 0, 40); Object.assign(me, { lap: 2, gate: 0, prevS: me.car.proj.s, progress: lead.progress - track.L - 12, laps: me.laps.slice(0, 1) });
+  while (!r.entries.every((e) => e.done) && k++ < 120 * 600) { r.step(DT); r.drain(); if (me.done) assert.equal(me.pos, 4, 'last from the moment it is home'); }
+  assert.equal(me.laps.length, 2); assert.ok(me.total < Math.max(...r.entries.map((e) => e.total)), 'home before another car');
+  assert.deepEqual(r.order.map((e) => e.laps.length), [3, 3, 3, 2]);
+});
+
 test('a pro rival laps cleanly and faster than a rookie', () => {
   const lap = (skill) => { const r = new Race(track, { mode: 'practice', laps: 3, seed: 5 }), e = r.playerEntry; e.driver = new Driver(e.car, track, { skill, aggression: 0.5, consistency: 0.95, seed: 1 }); e.driver.box = e.box; let hits = 0; for (let i = 0; i < 120 * 130 && !e.laps.length; i++) { r.step(DT); for (const q of r.drain()) if (q.type === 'hit') hits++; } assert.ok(finite(e.car)); assert.equal(hits, 0); return e.laps[0]?.t ?? Infinity; };
   const pro = lap(0.945), rookie = lap(0.86); assert.ok(pro < rookie && rookie < 125, `pro ${pro}, rookie ${rookie}`);
