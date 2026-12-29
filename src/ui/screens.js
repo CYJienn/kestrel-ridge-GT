@@ -37,8 +37,8 @@ export class Screens {
     const M = this.map, groups = [...new Set(ACTIONS.map((a) => a[3]))], old = this.open === 'Controls' ? this.root.firstChild.scrollTop : 0;
     const slot = (id, label, k) => `<button type="button" class="cap" data-id="${id}" data-slot="${k}" aria-label="${label}, ${k ? 'second' : 'first'} key: ${M[id][k] ? esc(keyName(M[id][k])) : 'none'}">${M[id][k] ? esc(keyName(M[id][k])) : '\u2013'}</button>`;
     const r = this.mount('Controls', `<h2>Controls</h2><p>Click a key, then press the one you want instead. Escape always opens the menu.</p>
-      ${groups.map((g) => `<table class="bind"><caption>${g}</caption><tbody>${ACTIONS.filter((a) => a[3] === g).map(([id, label]) => `<tr><th scope="row">${label}</th><td>${Array.from({ length: SLOTS }, (_, k) => slot(id, label, k)).join('')}</td></tr>`).join('')}</tbody></table>`).join('')}
-      ${this.options(['steer'])}<div class="opt"><span>Gamepad</span><p>Works as soon as you press a button. A or right shoulder shifts up, X or left shoulder shifts down, Y swaps the view.</p></div>
+      ${this.options(['steer'])}${groups.map((g) => `<table class="bind"><caption>${g}</caption><tbody>${ACTIONS.filter((a) => a[3] === g).map(([id, label]) => `<tr><th scope="row">${label}</th><td>${Array.from({ length: SLOTS }, (_, k) => slot(id, label, k)).join('')}</td></tr>`).join('')}</tbody></table>`).join('')}
+      <div class="opt"><span>Gamepad</span><p>Works as soon as you press a button. A or right shoulder shifts up, X or left shoulder shifts down, Y swaps the view.</p></div>
       <p id="wheel-msg" role="status" hidden></p>
       <div class="acts"><p id="key-msg" role="status">${esc(note)}</p><button class="go" type="button">Done</button><button class="plain" type="button" data-a="defaults">Reset all keys</button><button class="plain" id="wheel" type="button">Set up steering wheel</button></div>`);
     r.scrollTop = old; this.wireOptions(r); this.wheel(r); r.querySelector('.go').onclick = back;

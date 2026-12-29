@@ -40,7 +40,7 @@ export class Hud {
   /** Time that is left for the cars still racing, in seconds, or null. */
   timer(s) { const t = el('timer'), on = s != null; if (t.hidden === on) t.hidden = !on; if (on) { this.set('timer', `Race ends in ${clock(s)}`); t.classList.toggle('last', s < 30); } }
   /** The frame around the rear view, in CSS pixels. */
-  mirror(r) { const m = el('mirror'); if (m.hidden === !!r) { m.hidden = !r; this.root.classList.toggle('rear', !!r); } if (r && m._w !== r.w) { m._w = r.w; Object.assign(m.style, { width: `${r.w}px`, height: `${r.h}px`, bottom: `${r.y}px` }); this.root.style.setProperty('--rear', `${r.y + r.h}px`); } }
+  mirror(r) { const m = el('mirror'); if (m.hidden === !!r) { m.hidden = !r; this.root.classList.toggle('rear', !!r); } const k = r && `${r.w}/${r.h}/${r.y}`; if (r && m._k !== k) { m._k = k; Object.assign(m.style, { width: `${r.w}px`, height: `${r.h}px`, bottom: `${r.y}px` }); this.root.style.setProperty('--rear', `${r.y + r.h}px`); } }
 
   /** Names above the cars of other players. `list` has { key, text, x, y, k } in screen pixels, `k` fading with distance. */
   tags(list) {

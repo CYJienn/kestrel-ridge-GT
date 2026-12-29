@@ -19,7 +19,7 @@ export class Touch {
   }
 
   #down(e) {
-    const hold = e.target.closest('[data-h]'), tap = e.target.closest('[data-t]'); e.preventDefault(); this.#fill();
+    const hold = e.target.closest('[data-h]'), tap = e.target.closest('[data-t]'); e.preventDefault();
     if (tap) { this.input.fired.add(tap.dataset.t); return; }
     this.root.setPointerCapture(e.pointerId);
     if (hold && !(this.zone.contains(hold) && this.mode() === 'slide')) this.held.set(e.pointerId, { el: hold, pedals: !!hold.closest('#t-pedals') });
@@ -33,11 +33,11 @@ export class Touch {
       const q = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('#t-pedals [data-h]'); if (q && q !== h.el) { h.el = q; this.#sync(); }
     }
   }
-  #up(e) { const h = this.held.get(e.pointerId); if (!h) return; this.held.delete(e.pointerId); if (h.x !== undefined) { this.steer = null; this.ring.style.opacity = this.knob.style.opacity = ''; this.knob.style.transform = ''; } this.#sync(); }
+  #up(e) { if (e.type === 'pointerup') this.#fill(); const h = this.held.get(e.pointerId); if (!h) return; this.held.delete(e.pointerId); if (h.x !== undefined) { this.steer = null; this.ring.style.opacity = this.knob.style.opacity = ''; this.knob.style.transform = ''; } this.#sync(); }
   #ring(x, y) { const z = this.zone.getBoundingClientRect(); for (const q of [this.ring, this.knob]) { q.style.left = `${x - z.left}px`; q.style.top = `${y - z.top}px`; q.style.opacity = 1; } }
   #sync() { this.ids = new Set([...this.held.values()].filter((h) => h.el).map((h) => h.el.dataset.h)); for (const b of this.root.querySelectorAll('[data-h]')) b.classList.toggle('on', this.ids.has(b.dataset.h)); }
 
-  /** A phone gives the game more room in full screen. Browsers only allow that while the screen is being touched. */
+  /** A phone gives the game more room in full screen. Browsers only allow that as the answer to a tap. */
   #fill() { if (this.asked || !matchMedia('(pointer: coarse)').matches) return; this.asked = true; document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).then(() => screen.orientation?.lock?.('landscape')).catch(() => {}); }
 
   /** Every frame. `active` while driving or watching, `driving` while in your own car. */
