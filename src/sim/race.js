@@ -15,6 +15,9 @@ export const ROSTER = [
 ];
 export const LEVELS = { rookie: 0.86, amateur: 0.905, pro: 0.945, elite: 0.98 };
 
+/** Gaps: a time is noted every STEP metres, from BACK metres before the first line, which is behind the last place on the grid. */
+const STEP = 10, BACK = 220;
+
 /** How much a trip off the road costs in qualifying, after one warning. */
 export const QUALIFY_PENALTY = 2;
 /** Practice starts here, at speed. */
@@ -36,7 +39,7 @@ export class Race {
     this.track = track;
     this.opt = { mode: 'race', laps: 5, rivals: 11, level: 'pro', wear: 1, seed: 1, playerGrid: null, aiPlayer: false, fuel: null, grid: null, net: false, goAt: null, clock: 0, parked: false, ...opt };
     const o = this.opt, race = o.mode === 'race', R = rng(o.seed * 101 + 7);
-    this.time = 0; this.clock = o.clock; this.running = !race; this.lights = 0; this.finished = false;
+    this.time = o.net && race ? Math.max(0, o.clock - (o.goAt ?? 0)) : 0; this.clock = o.clock; this.running = !race; this.lights = 0; this.finished = false;
     this.hold = 1.2; this.goAt = o.parked ? Infinity : race ? o.goAt ?? this.hold + 5 + 0.5 + R() * 1.6 : 0;
     this.events = [];
     const fuelPerLap = 2.95 * o.wear, specs = o.grid ?? this.#soloGrid(R), count = specs.length;
@@ -66,6 +69,7 @@ export class Race {
     }
     this.cars = this.entries.map((e) => e.car);
     if (o.mode === 'qualify') { this.#planOutLap(); for (const e of this.entries) { this.#outLap(e, 0); e.prevS = e.car.proj.s; e.progress = track.linS(e.prevS); } }
+    if (race && !o.parked) for (const e of this.entries) { const p = e.progress + BACK, n = Math.ceil(p / STEP); e.mark = { t: new Float32Array(Math.ceil((o.laps * track.L + BACK) / STEP) + 2), first: n, n, p, time: this.time, grid: this.time === 0, over: false }; }
     this.playerEntry = this.entries.find((e) => e.player);
     this.order = [...this.entries];
     this.onHit = (car, v, x, y, z, other) => this.events.push({ type: 'hit', car, v, x, y, z, other });
@@ -176,7 +180,7 @@ export class Race {
         collideCars(this.cars[a], this.cars[b], this.onHit, A.remote || B.remote ? 0.04 : Infinity);
       }
     }
-    for (const e of this.entries) if (!e.gone) this.#score(e, dt);
+    for (const e of this.entries) if (!e.gone) { this.#score(e, dt); if (e.mark) this.#mark(e); }
     this.#rank();
   }
 
@@ -193,9 +197,20 @@ export class Race {
     return rel > P.laneFrom && rel < P.laneTo && car.proj.d < -T.pit.wallOffset + 0.5;
   }
 
+  /**
+   * Too little fuel for another lap after this one. Bots plan their stops before the start, but a player's car has no plan,
+   * and one that a bot drives after a dropout would stop on the track and keep the race from ending.
+   */
+  #lowFuel(e) {
+    const o = this.opt, perLap = 2.95 * o.wear; if (o.mode !== 'race' || e.lap >= o.laps) return false;
+    const toLine = e.lap > 0 ? 1 - e.car.proj.s / this.track.L : 1;
+    return e.car.fuel < (toLine + 1) * perLap + 0.5;
+  }
+
   #pit(e, dt) {
     const T = this.track, c = e.car, D = e.driver, lane = this.inPitLane(c);
     if (D && !e.done && e.stopLaps?.length && e.lap >= e.stopLaps[0] && !D.wantPit) { D.wantPit = true; e.stopLaps.shift(); }
+    if (D && !e.done && !D.wantPit && this.#lowFuel(e)) D.wantPit = true;
     c.speedCap = lane ? T.pit.speed : 0;
     if (lane && !e.wasLane && c.vf > T.pit.speed + 3 && !D && e.released) { e.penalty += 5; this.events.push({ type: 'penalty', entry: e, why: 'Pit lane speeding', add: 5 }); }
     e.wasLane = lane;
@@ -253,10 +268,10 @@ export class Race {
         this.events.push({ type: 'lap', entry: e, t, pb, valid: !e.invalid });
       }
       e.lap++; e.lapT = 0; e.gate = 0; e.invalid = false; if (e.lap === 1) this.events.push({ type: 'line', entry: e });
-      // Alone against bots, lapped cars finish on their next pass. Online, everyone drives the full distance.
-      const over = this.opt.mode === 'race' ? e.lap > this.opt.laps || (this.leaderDone && !this.opt.net && e.lap > 1) : this.opt.mode === 'qualify' && e.lap > 1;
+      // Everyone drives the full distance, also after the winner is home.
+      const over = this.opt.mode === 'race' ? e.lap > this.opt.laps : this.opt.mode === 'qualify' && e.lap > 1;
       if (over && !e.done) {
-        e.done = true; e.total = (this.opt.mode === 'qualify' ? e.last : this.time) + e.penalty; this.leaderDone = true;
+        e.done = true; e.total = (this.opt.mode === 'qualify' ? e.last : this.time) + e.penalty;
         if (e.driver && this.opt.net) e.driver.wantPit = true;
         this.events.push({ type: 'finish', entry: e });
         if (e.player) this.finished = true;
@@ -276,15 +291,43 @@ export class Race {
     }
   }
 
+  // --- Order and gaps ----------------------------------------------------------
+
+  /** Note when a car first reaches each point of the race, every 10 metres. */
+  #mark(e) {
+    const m = e.mark, p = e.progress + BACK, dt = this.time - m.time; if (m.over) return;
+    if (p - m.p > 60 && p - m.p > 120 * dt) { m.first = m.n = Math.ceil(p / STEP); m.grid = false; } // put somewhere else by news from afar: what lies between was not seen here
+    else for (; m.n * STEP <= p && m.n < m.t.length; m.n++) m.t[m.n] = m.time + dt * clamp((m.n * STEP - m.p) / Math.max(1e-6, p - m.p), 0, 1);
+    m.p = p; m.time = this.time; m.over = e.done;
+  }
+  /** When car `e` was at `p` metres into the race. NaN just after the start, for places behind its own on the grid. */
+  #when(e, p) {
+    const m = e.mark, x = p + BACK, k = Math.floor(x / STEP);
+    if (m.n > m.first && x >= m.first * STEP) {
+      if (k + 1 < m.n) return m.t[k] + (m.t[k + 1] - m.t[k]) * (x / STEP - k);
+      const a = m.n - 1; return m.p > a * STEP ? m.t[a] + (m.time - m.t[a]) * Math.min(1, (x - a * STEP) / (m.p - a * STEP)) : m.t[a];
+    }
+    if (m.grid && this.time < 12) return NaN;
+    // It was never seen there. Work back from the earliest moment that is known, at a normal race pace.
+    const [at, t] = m.n > m.first ? [m.first * STEP - BACK, m.t[m.first]] : e.done ? [this.opt.laps * this.track.L, e.total - e.penalty] : [m.p - BACK, m.time]; return t - this.#pace(p, at);
+  }
+  /** Seconds that the way from `a` to `b` takes at a normal race pace. */
+  #pace(a, b) {
+    const T = this.track; if (!this.sums) { this.sums = new Float64Array(T.n + 1); for (let i = 0; i < T.n; i++) this.sums[i + 1] = this.sums[i] + (T.ds / T.lineV[i]) * 1.08; }
+    const at = (p) => { const lap = Math.floor(p / T.L), x = (p - lap * T.L) / T.ds, i = Math.min(T.n - 1, Math.floor(x)); return lap * this.sums[T.n] + this.sums[i] + (this.sums[i + 1] - this.sums[i]) * Math.min(1, x - i); }; return at(b) - at(a);
+  }
+
+  /**
+   * Who is where, and how far behind. As in real racing, the gap is time: how long ago the leader was at the point where a car is
+   * now. So it can only grow down the order, and at the flag it is the gap in the result. Once someone is home, everyone
+   * is placed by the time they will have at this rate, penalties included.
+   */
   #rank() {
-    // Alone against bots, a lapped car is home after fewer laps, so laps count before time. A car still on its way gets one more.
-    const laps = (e) => (this.opt.mode === 'race' && !this.opt.net ? e.laps.length + (e.done ? 0 : 1) : 0);
-    this.order.sort((a, b) => (a.gone !== b.gone ? a.gone - b.gone : a.released !== b.released ? b.released - a.released : !a.done && !b.done ? b.progress - a.progress : laps(b) - laps(a) || (a.done && b.done ? a.total - b.total : a.done ? -1 : 1)));
-    const lead = this.order[0];
-    this.order.forEach((e, i) => {
-      e.pos = i + 1;
-      e.gap = e.done && lead.done ? e.total - lead.total : (lead.progress - e.progress) / Math.max(18, e.car.vf);
-    });
+    const E = this.order, race = this.opt.mode === 'race' && !this.opt.parked, first = (a, b) => (a.gone !== b.gone ? a.gone - b.gone : a.released !== b.released ? b.released - a.released : 0);
+    let ref = null; if (race) for (const e of E) if (e.done && !e.gone && (!ref || e.total - e.penalty < ref.total - ref.penalty)) ref = e;
+    if (ref) for (const e of E) e.behind = e.done ? e.total - ref.total : this.time - this.#when(ref, Math.min(e.progress, this.opt.laps * this.track.L)) + e.penalty - ref.penalty;
+    E.sort((a, b) => first(a, b) || (ref ? a.behind - b.behind : a.done && b.done ? a.total - b.total : a.done ? -1 : b.done ? 1 : b.progress - a.progress));
+    const lead = E[0]; E.forEach((e, i) => { e.pos = i + 1; e.gap = e === lead ? 0 : ref ? e.behind - lead.behind : race ? this.time - this.#when(lead, e.progress) : e.done && lead.done ? e.total - lead.total : NaN; });
   }
 
   drain() { const ev = this.events; this.events = []; return ev; }

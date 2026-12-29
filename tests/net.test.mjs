@@ -44,6 +44,12 @@ test('a car can change hands in the middle of a race and still finish', () => {
   assert.ok(B.entries[0].done, 'finished on the second computer'); assert.equal(B.entries[0].laps.length, 1); assert.ok(B.entries[0].total > 85 && B.entries[0].total < 150, `${B.entries[0].total}`);
 });
 
+test('a bot that takes over a car from a player who dropped out stops for fuel', () => {
+  const r = new Race(track, { mode: 'race', laps: 4, level: 'pro', seed: 4, net: true, goAt: 2, fuel: 7, grid: [{ name: 'Ana', code: 'ANA', num: 1, bot: false, away: true }] }), [e] = r.entries; let k = 0;
+  r.take(e, true); while (!e.done && k++ < 120 * 600) { r.step(DT); r.drain(); }
+  assert.ok(e.done, `stands on lap ${e.lap} with ${e.car.fuel.toFixed(1)} L`); assert.equal(e.laps.length, 4); assert.equal(e.stops, 1, 'one stop is enough');
+});
+
 test('qualifying: everyone at once, cars do not touch, and the clock decides', () => {
   const r = new Race(track, { mode: 'qualify', level: 'pro', seed: 2, net: true, grid: grid(6, () => false).map((g, i) => ({ ...g, release: 3 })) }); let hits = 0, k = 0;
   r.step(DT); for (const e of r.entries) r.take(e, true); // cars are handed out while they wait in the pits
