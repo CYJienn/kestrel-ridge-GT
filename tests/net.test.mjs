@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Track } from '../src/sim/track.js';
+import { KESTREL_RIDGE } from '../src/sim/circuit.js';
+import { Race, DT } from '../src/sim/race.js';
+import { packCars, applyCars } from '../src/net/cars.js';
+import { readCars, readHead, cleanSettings, cleanName, cleanCar, shortName } from '../src/net/protocol.js';
+
+const track = new Track(KESTREL_RIDGE), wet = new Track(KESTREL_RIDGE, { wet: 0.8, rain: 0.7 });
+const grid = (n, mine) => Array.from({ length: n }, (_, i) => ({ name: `Car ${i}`, code: `C${i}`, num: i + 1, bot: true, away: !mine(i) }));
+
+/** Two computers, each driving half the cars, with a delayed line between them. */
+function pair(T, { n = 4, laps = 1, delay = 0.12, mode = 'race', seconds, each = () => {} }) {
+  const opt = { mode, laps, level: 'pro', seed: 4, net: true, goAt: 2 }, A = new Race(T, { ...opt, grid: grid(n, (i) => i % 2 === 0) }), B = new Race(T, { ...opt, grid: grid(n, (i) => i % 2 === 1) }), line = [];
+  for (let k = 0; k < seconds * 120; k++) {
+    A.step(DT); B.step(DT); A.drain(); B.drain();
+    if (k % 6 === 0) { line.push({ at: A.clock + delay, to: B, buf: packCars(A, 1) }, { at: A.clock + delay, to: A, buf: packCars(B, 1) }); }
+    while (line.length && line[0].at <= A.clock) { const m = line.shift(); applyCars(m.to, readCars(m.buf)); }
+    if (each(A, B, k) === false) break;
+  }
+  return { A, B };
+}
+/** Distance between where a car is and where the other computer shows it. */
+const apart = (A, B, i) => Math.hypot(A.cars[i].x - B.cars[i].x, A.cars[i].z - B.cars[i].z);
+
+for (const [name, T] of [['dry', track], ['rain', wet]]) test(`with 120 ms of delay, distant cars are shown close to where they are (${name})`, () => {
+  const d = []; pair(T, { seconds: 90, each: (A, B, k) => { if (k > 600) for (let i = 0; i < 4; i++) d.push(apart(A, B, i)); } });
+  d.sort((a, b) => a - b); const mid = d[d.length >> 1], p95 = d[Math.floor(d.length * 0.95)], p99 = d[Math.floor(d.length * 0.99)];
+  assert.ok(mid < 0.25 && p95 < 0.9, `typical ${mid.toFixed(2)} m, 95% within ${p95.toFixed(2)} m, 99% within ${p99.toFixed(2)} m`);
+});
+
+test('both computers agree on laps, order and progress', () => {
+  let after = 0; const home = (r) => r.entries.filter((e) => e.done).length === 2; // each computer only marks its own two as done
+  const { A, B } = pair(track, { seconds: 140, laps: 1, each: (a, b) => !(home(a) && home(b) && ++after > 60) }); assert.ok(after > 60);
+  A.entries.forEach((e, i) => { const o = B.entries[i]; assert.equal(e.lap, o.lap, `lap of car ${i}`); assert.ok(Math.abs(e.progress - o.progress) < 8, `progress of car ${i}: ${e.progress} and ${o.progress}`); });
+});
+
+test('a car can change hands in the middle of a race and still finish', () => {
+  const { B } = pair(track, { seconds: 200, laps: 1, each: (A, b, k) => {
+    if (k === 120 * 40) { b.take(b.entries[0], true); A.release(A.entries[0]); }
+    if (k > 120 * 40) assert.ok(apart(A, b, 0) < 9, 'no jump at the change'); return !b.entries[0].done;
+  } });
+  assert.ok(B.entries[0].done, 'finished on the second computer'); assert.equal(B.entries[0].laps.length, 1); assert.ok(B.entries[0].total > 85 && B.entries[0].total < 150, `${B.entries[0].total}`);
+});
+
+test('qualifying: one flying lap each, cars do not touch, and the clock decides', () => {
+  const r = new Race(track, { mode: 'qualify', level: 'pro', seed: 2, net: true, grid: grid(6, () => false).map((g, i) => ({ ...g, release: 3 + i * 2.5 })) }); let hits = 0, k = 0;
+  r.step(DT); for (const e of r.entries) r.take(e, true); // cars are handed out while they wait in the pits
+  while (!r.entries.every((e) => e.done) && k++ < 120 * 240) { r.step(DT); for (const q of r.drain()) if (q.type === 'hit' && q.other) hits++; }
+  assert.ok(r.entries.every((e) => e.done && e.laps.length === 1), 'everyone sets one lap'); assert.equal(hits, 0);
+  assert.deepEqual(r.order.map((e) => e.total), r.entries.map((e) => e.total).sort((a, b) => a - b)); assert.ok(r.entries.every((e) => e.total > 85 && e.total < 130));
+});
+
+test('online, the race goes on for the full distance after the winner is home', () => {
+  const g = grid(3, () => true), r = new Race(track, { mode: 'race', laps: 2, level: 'elite', seed: 2, net: true, goAt: 2, grid: g }); r.entries[2].ai.skill = 0.6; r.entries[2].driver.skill = 0.6; let won = 0, k = 0;
+  while (!r.entries.every((e) => e.done) && k++ < 120 * 500) { r.step(DT); r.drain(); if (!won && r.entries.some((e) => e.done)) won = r.clock; }
+  assert.ok(r.entries.every((e) => e.laps.length === 2), 'all cars drive both laps'); assert.ok(r.clock - won > 20, 'the slow car was given time');
+});
+
+test('damaged or foreign messages are refused', () => {
+  const r = new Race(track, { mode: 'race', laps: 1, net: true, goAt: 2, grid: grid(2, () => true) }); r.step(DT); const ok = packCars(r, 7);
+  assert.equal(readHead(ok).session, 7); assert.equal(readCars(ok).cars.length, 2);
+  assert.equal(readHead(ok.slice(0, 40)), null); assert.equal(readHead(new ArrayBuffer(0)), null); assert.equal(readHead('text'), null);
+  const bad = ok.slice(0); new DataView(bad).setFloat32(16, NaN, true); assert.equal(readCars(bad).cars.length, 1);
+});
+
+test('names, cars and settings from other people are cleaned', () => {
+  assert.equal(cleanName('  <img src=x onerror=alert(1)>  '), 'img src=x oner'); assert.equal(cleanName('\u0000 '), 'Driver'); assert.equal(cleanName('小明'), '小明'); assert.equal(shortName('小明 Lee'), '小明L');
+  assert.deepEqual(cleanSettings({ max: 99, laps: -3, weather: 'snow', level: 'pro', extra: 1 }), { max: 16, laps: 1, level: 'pro', weather: 'dry', time: 'midday', wear: 1 });
+  const c = cleanCar({ a: -5, b: 'x', num: 1000, st: 2.4 }); assert.equal(c.a, 0); assert.equal(c.num, 99); assert.equal(c.st, 2); assert.ok(Number.isInteger(c.b));
+});

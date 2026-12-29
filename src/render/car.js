@@ -4,13 +4,14 @@ import { canvas, SPONSORS } from './textures.js';
 import { TAG } from './model.js';
 import { GT_SPEC as S } from '../sim/vehicle.js';
 import { WATER, WATER_GLSL } from './water.js';
+import { DEFAULT_CAR, botCar } from '../liveries.js';
 
 const G = S.cgH, FONT = '"Barlow Condensed","Arial Narrow",Arial';
 const box = (w, h, d, x, y, z, rx = 0, ry = 0, rz = 0) => new THREE.BoxGeometry(w, h, d).rotateX(rx).rotateY(ry).rotateZ(rz).translate(x, y, z);
 const tube = (pts, r) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), 28, r, 12);
 
 const PAINT = /* glsl */ `
-  uniform vec3 uA, uB, uC; uniform mat4 uTurn; uniform float uStyle, uBrake, uHead, uCock, uRev, uDirt; uniform sampler2D uNum; uniform vec3 uSunW, uSunC, uSkyC;
+  uniform vec3 uA, uB, uC; uniform mat4 uTurn; uniform float uStyle, uFin, uBrake, uHead, uCock, uRev, uDirt; uniform sampler2D uNum; uniform vec3 uSunW, uSunC, uSkyC;
   varying vec3 vL, vNL, vWP; varying vec4 vC, vP; ${WATER_GLSL}
   // Rain beads up on wax: rounded drops on level panels, stretched trails on steep ones.
   vec3 beads(vec3 p){
@@ -50,6 +51,7 @@ const PAINT = /* glsl */ `
 
     // Painted panels: a pearl base with metal flake under clear lacquer.
     cRough = .3; cMetal = .42; cCoat = 1.; cFlake = 1.; col = uA;
+    if (uFin > 1.5) { cRough = .52; cMetal = .3; cCoat = .1; cFlake = 0.; } else if (uFin > .5) { cRough = .38; cMetal = 0.; cFlake = 0.; }
     if (tag == 9.) return uA;
     float top = smoothstep(.25, .4, vNL.y), side = smoothstep(.55, .75, abs(vNL.x));
     if (uStyle < .5) { col = mix(col, uB, bnd(ax, .11, .3) * max(top, step(1.9, p.z))); col = mix(col, uC, bnd(ax, .32, .345) * max(top, step(1.9, p.z))); }
@@ -75,14 +77,6 @@ const PAINT = /* glsl */ `
     float dirt = uDirt * smoothstep(.62, .1, p.y) * .5; col = mix(col, vec3(.09, .08, .065), dirt); cRough = mix(cRough, .8, dirt);
     return col;
   }`;
-
-export const LIVERIES = [
-  { a: 0xb5121b, b: 0xf0ece2, c: 0x101010, st: 0 }, { a: 0x10305a, b: 0xf07a1a, c: 0xf4f1e8, st: 1 }, { a: 0xe9e6dc, b: 0x12604a, c: 0xd9b340, st: 2 }, { a: 0xf2b705, b: 0x17181a, c: 0xffffff, st: 3 },
-  { a: 0x1b1d20, b: 0x26a69a, c: 0xe9e6dc, st: 1 }, { a: 0x6aa8d8, b: 0xe2571e, c: 0x0f2338, st: 0 }, { a: 0xd8d9d6, b: 0xb3122a, c: 0x15171a, st: 1 }, { a: 0x2c5f2d, b: 0xeadf9f, c: 0xf4f1e8, st: 0 },
-  { a: 0xea5b0c, b: 0x1c1f24, c: 0xf4f1e8, st: 2 }, { a: 0x3b2a6b, b: 0xe8c547, c: 0xf4f1e8, st: 3 }, { a: 0xf4f3ee, b: 0x1e4fa3, c: 0xc3172b, st: 0 }, { a: 0x7a0f22, b: 0xd9c6a0, c: 0xd9c6a0, st: 2 },
-  { a: 0x0f6f73, b: 0xf4f1e8, c: 0xe2571e, st: 3 }, { a: 0x9aa3a8, b: 0x15171a, c: 0xe33d2e, st: 1 }, { a: 0xe5b8c5, b: 0x26304a, c: 0xf4f1e8, st: 2 }, { a: 0x22262b, b: 0xc9d43a, c: 0xc9d43a, st: 0 },
-];
-
 
 /** One texture per car: door number, roof number, sill sponsor and windscreen banner. */
 function numberTexture(num, liv, i) {
@@ -124,8 +118,8 @@ export class CarFleet {
           vec3 c = uSkyC * sat(n.y * .5 + .6) * fres * (.35 + .75 * outline) + uSunC * (glint * .5 + outline * .1 * sat(dot(n, uSunW)) * sat(1. - dot(v, uSunW)));
           gl_FragColor = vec4(min(c, vec3(5.)) * vK * (1. - vS * vS * .6), 1.); }` }));
     entries.forEach((e, i) => {
-      const liv = e.player ? LIVERIES[0] : LIVERIES[1 + ((e.rosterId ?? i) % (LIVERIES.length - 1))];
-      const u = { uA: { value: new THREE.Color(liv.a) }, uB: { value: new THREE.Color(liv.b) }, uC: { value: new THREE.Color(liv.c) }, uStyle: { value: liv.st }, uTurn: { value: null }, uBrake: { value: 0 }, uHead: { value: 0 }, uCock: { value: 0 }, uRev: { value: 0 }, uDirt: { value: 0 }, uNum: { value: own(numberTexture(e.num, liv, i)) } };
+      const liv = e.livery ?? (e.player ? DEFAULT_CAR : botCar(e.rosterId ?? i));
+      const u = { uA: { value: new THREE.Color(liv.a) }, uB: { value: new THREE.Color(liv.b) }, uC: { value: new THREE.Color(liv.c) }, uStyle: { value: liv.st }, uFin: { value: liv.fin ?? 0 }, uTurn: { value: null }, uBrake: { value: 0 }, uHead: { value: 0 }, uCock: { value: 0 }, uRev: { value: 0 }, uDirt: { value: 0 }, uNum: { value: numberTexture(e.num, liv, i) } };
       const m = own(new THREE.MeshPhysicalMaterial({ color: 0xffffff, clearcoat: 1, clearcoatRoughness: 0.025, roughness: 0.4, metalness: 0.2, side: THREE.DoubleSide }));
       m.onBeforeCompile = (s) => {
         Object.assign(s.uniforms, WATER, u);
@@ -147,7 +141,7 @@ export class CarFleet {
           }
           outgoingLight = min((outgoingLight - totalEmissiveRadiance) * mix(vC.a, 1., uCock * .55), vec3(4.)) + totalEmissiveRadiance;\n#include <opaque_fragment>`);
       };
-      m.customProgramCacheKey = () => 'gt-paint-4';
+      m.customProgramCacheKey = () => 'gt-paint-5';
       const gl = own(new THREE.MeshPhysicalMaterial({ color: 0x04070a, roughness: 0.015, metalness: 0, transparent: true, opacity: 0.34, depthWrite: false, specularIntensity: 1, ior: 1.52 }));
       gl.onBeforeCompile = (s) => {
         s.uniforms.uNum = u.uNum; s.uniforms.uC = u.uC;
@@ -162,7 +156,7 @@ export class CarFleet {
       gl.customProgramCacheKey = () => 'gt-glass'; if (env) { m.envMap = gl.envMap = env; } m.envMapIntensity = gl.envMapIntensity = env ? 1 : 1.1; this.reflective.push(m, gl);
       const body = new THREE.Mesh(model.near, m), glass = new THREE.Mesh(model.glass, gl), cast = new THREE.Mesh(model.far, ghost); body.receiveShadow = true; glass.renderOrder = 3; cast.castShadow = true;
       u.uTurn.value = body.matrixWorld; const trace = new THREE.Mesh(model.edges, edgeMat); trace.renderOrder = 2; const root = new THREE.Group(), sh = new THREE.Mesh(aoGeo, ao); sh.position.y = -G + 0.03; sh.renderOrder = 1; root.add(body, glass, cast, sh, trace); this.group.add(root);
-      this.cars.push({ e, root, body, glass, cast, trace, u, liv, shadow: sh, pos: new THREE.Vector3(), quat: new THREE.Quaternion(), prev: null });
+      this.cars.push({ e, root, body, glass, cast, trace, u, liv, shadow: sh, rim: new THREE.Color(liv.rim ?? 0xffffff), pos: new THREE.Vector3(), quat: new THREE.Quaternion(), prev: null });
     });
 
     const inst = (g, m, cast = false) => { const q = new THREE.InstancedMesh(g, own(m), n * 4); q.frustumCulled = false; q.castShadow = cast; q.receiveShadow = true; q.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.group.add(q); return q; };
@@ -178,8 +172,8 @@ export class CarFleet {
           float ring = smoothstep(.0012, .0, abs(r - .2795)) + smoothstep(.0012, .0, abs(r - .328)); diffuseColor.rgb *= 1. + ring * .8;`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(roughness + tR, .3, 1.);');
     };
-    const metal = (env0 = {}) => { const m = new THREE.MeshStandardMaterial({ color: 0xffffff, ...env0 }); if (env) m.envMap = env; m.envMapIntensity = 1; m.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aC, aP; varying vec4 vC, vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvC = aC; vP = aP;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vC, vP;').replace('#include <color_fragment>', 'diffuseColor.rgb *= vC.rgb;').replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vP.y;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vP.z;'); }; m.customProgramCacheKey = () => 'gt-rim'; this.reflective.push(m); return m; };
-    this.tireGeo = own(tireGeometry()); this.tire = inst(this.tireGeo, rubber, true); this.rim = inst(model.rim, metal()); this.rimFar = inst(model.rimFar, metal());
+    const metal = (env0 = {}) => { const m = new THREE.MeshStandardMaterial({ color: 0xffffff, ...env0 }); if (env) m.envMap = env; m.envMapIntensity = 1; m.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aC, aP; varying vec4 vC, vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvC = aC; vP = aP;'); s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vC, vP;').replace('#include <color_fragment>', '// White means bare metal; any other color is paint.\nfloat painted = 1. - step(.99, min(vColor.r, min(vColor.g, vColor.b))); diffuseColor.rgb *= mix(vC.rgb, vColor.rgb, painted);').replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vP.y;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = mix(vP.z, .35, painted);'); }; m.customProgramCacheKey = () => 'gt-rim-2'; this.reflective.push(m); return m; };
+    this.tireGeo = own(tireGeometry()); this.tire = inst(this.tireGeo, rubber, true); this.rim = inst(model.rim, metal()); this.rimFar = inst(model.rimFar, metal()); for (const m of [this.rim, this.rimFar]) m.setColorAt(0, new THREE.Color(1, 1, 1));
     this.nut = inst(own(new THREE.CylinderGeometry(0.026, 0.032, 0.05, 6).rotateZ(-Math.PI / 2).translate(0.1, 0, 0)), new THREE.MeshStandardMaterial({ color: 0xc0271f, metalness: 0.7, roughness: 0.3 }));
     const discGeo = own(model.disc.clone()), dm = new THREE.MeshStandardMaterial({ color: 0x6b6d70, metalness: 0.9, roughness: 0.38, side: THREE.DoubleSide }); this.disc = inst(discGeo, dm);
     this.cal = inst(model.caliper, new THREE.MeshPhysicalMaterial({ color: 0xc9a227, roughness: 0.35, metalness: 0.2, clearcoat: 0.8, clearcoatRoughness: 0.1 }));
@@ -198,8 +192,15 @@ export class CarFleet {
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vF, vR;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a = vF * mix(.38, .8, smoothstep(.2, .05, vR)) * smoothstep(.262, .255, vR); diffuseColor.rgb *= .75 + .25 * sin(vR * 120.);');
     };
     this.blur = inst(blurGeo, bm); this.blur.receiveShadow = false; this.blur.renderOrder = 2;
-    this.M = new THREE.Matrix4(); this.T = new THREE.Matrix4(); this.U = new THREE.Matrix4(); this.Q = new THREE.Quaternion(); this.E = new THREE.Euler(); this.V = new THREE.Vector3(); this.one = new THREE.Vector3(1, 1, 1);
+    this.M = new THREE.Matrix4(); this.T = new THREE.Matrix4(); this.U = new THREE.Matrix4(); this.Q = new THREE.Quaternion(); this.E = new THREE.Euler(); this.V = new THREE.Vector3(); this.one = new THREE.Vector3(1, 1, 1); this.none = new THREE.Vector3(0, 0, 0);
     this.calFix = new THREE.Matrix4().makeRotationX(Math.PI - 2 * model.calAngle);
+  }
+
+  /** Repaint one car while it is on show. */
+  repaint(e, liv) {
+    const i = this.cars.findIndex((c) => c.e === e), c = this.cars[i]; if (!c) return; const u = c.u, old = c.liv;
+    u.uA.value.set(liv.a); u.uB.value.set(liv.b); u.uC.value.set(liv.c); u.uStyle.value = liv.st; u.uFin.value = liv.fin; c.rim.set(liv.rim); c.liv = liv; e.livery = liv;
+    if (liv.num !== old.num || liv.num !== e.num) { e.num = liv.num; u.uNum.value.dispose(); u.uNum.value = numberTexture(liv.num, liv, i); }
   }
 
   /** Remember the state before the last physics step so frames can be interpolated. */
@@ -217,11 +218,11 @@ export class CarFleet {
       const P = jump ? { x: v.x, y: v.y, z: v.z, q: v.q, comp: v.wheels.map((w) => w.comp), spin: v.wheels.map((w) => w.spin) } : p;
       c.pos.set(P.x + (v.x - P.x) * a, P.y + (v.y - P.y) * a, P.z + (v.z - P.z) * a);
       c.quat.fromArray(P.q).slerp(a4.fromArray(v.q), a);
-      c.root.position.copy(c.pos); c.root.quaternion.copy(c.quat);
+      c.root.position.copy(c.pos); c.root.quaternion.copy(c.quat); c.root.visible = !c.e.gone;
       const inside = cockpit === c.e, away = cam ? cam.distanceTo(c.pos) : 0, M = this.model;
       c.body.geometry = away < this.full ? M.near : away < 40 ? M.mid : M.far; c.glass.visible = !inside && away < 46; c.trace.visible = !inside && away < 34; c.cast.visible = away < 130; c.cast.geometry = away < this.full ? M.mid : M.far;
       c.u.uBrake.value += ((v.ctl.brake > 0.04 ? 1 : 0) - c.u.uBrake.value) * 0.5; c.u.uHead.value = head; c.u.uCock.value = inside ? 1 : 0; c.u.uRev.value = v.gear < 0 ? 1 : 0; c.shadow.visible = v.R[4] > 0.8;
-      this.M.compose(c.pos, c.quat, this.one); let gy = 0, gf = 0, gl = 0;
+      this.M.compose(c.pos, c.quat, c.e.gone ? this.none : this.one); let gy = 0, gf = 0, gl = 0;
       for (let i = 0; i < 4; i++) {
         const w = v.wheels[i], k = ci * 4 + i, comp = P.comp[i] + (w.comp - P.comp[i]) * a, spin = P.spin[i] + (w.spin - P.spin[i]) * a;
         const y = (w.front ? v.droopF : v.droopR) + comp, cam2 = (w.left ? 1 : -1) * (0.035 + comp * 0.25), foot = (y - S.radius) / 4;
@@ -232,7 +233,7 @@ export class CarFleet {
         this.blur.setMatrixAt(k, this.T); this.cal.setMatrixAt(k, w.left ? this.T : this.U.multiplyMatrices(this.T, this.calFix));
         const sp = this.U.makeRotationX(w.left ? spin : -spin).premultiply(this.T);
         for (const m of [this.tire, this.nut, this.disc]) m.setMatrixAt(k, sp);
-        if (away < 24) this.rim.setMatrixAt(nr++, sp); else this.rimFar.setMatrixAt(fr++, sp);
+        if (away < 24) { this.rim.setColorAt(nr, c.rim); this.rim.setMatrixAt(nr++, sp); } else { this.rimFar.setColorAt(fr, c.rim); this.rimFar.setMatrixAt(fr++, sp); }
         this.fade.array[k] = Math.min(1, Math.max(0, (Math.abs(w.omega) - 26) / 45)); this.heat.array[k] = Math.min(1, Math.max(0, (w.brakeT - 480) / 420));
       }
       // The soft shadow lies on the road under the tires, however the body pitches and rolls.
@@ -240,10 +241,10 @@ export class CarFleet {
     });
     this.rim.count = nr; this.rimFar.count = fr; this.rim.visible = nr > 0; this.rimFar.visible = fr > 0;
     for (const m of [this.tire, this.rim, this.rimFar, this.nut, this.disc, this.cal, this.blur]) m.instanceMatrix.needsUpdate = true;
-    this.fade.needsUpdate = this.heat.needsUpdate = true;
+    this.rim.instanceColor.needsUpdate = this.rimFar.instanceColor.needsUpdate = true; this.fade.needsUpdate = this.heat.needsUpdate = true;
   }
 
-  dispose() { this.group.removeFromParent(); this.group.traverse((o) => { if (o.isInstancedMesh) o.dispose(); }); this.owned.forEach((x) => x.dispose()); }
+  dispose() { this.group.removeFromParent(); this.group.traverse((o) => { if (o.isInstancedMesh) o.dispose(); }); this.owned.forEach((x) => x.dispose()); this.cars.forEach((c) => c.u.uNum.value.dispose()); }
 }
 
 /** Racing wheel, display and the driver's hands, shown only in the cockpit camera. */
