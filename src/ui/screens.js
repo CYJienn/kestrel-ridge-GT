@@ -1,4 +1,4 @@
-import { fmt } from './hud.js';
+import { fmt, esc } from './hud.js';
 
 const SETTINGS = 'krgt.settings';
 export const DEFAULTS = { mode: 'race', laps: 5, rivals: 11, level: 'amateur', weather: 'rain', time: 'midday', wear: 1, quality: 'high', view: 'chase', volume: 0.7, abs: true, tc: true, esc: true, auto: true, line: true, countersteer: true, v: 2 };
@@ -16,35 +16,37 @@ const KEYS = [['Arrows or WASD', 'drive'], ['E / Q', 'shift up / down'], ['Space
 export class Screens {
   constructor(settings, on) { this.root = document.getElementById('screens'); this.s = settings; this.on = on; }
   close() { this.root.replaceChildren(); this.open = null; }
-  #mount(name, html) { this.root.innerHTML = `<section aria-label="${name}"><div class="side">${html}</div></section>`; this.open = name; return this.root.firstChild; }
-  #aids() { return `<div class="opt"><span id="aid-l">Driving aids</span><div class="seg" role="group" aria-labelledby="aid-l">${AIDS.map(([k, l]) => `<button type="button" data-aid="${k}" aria-pressed="${!!this.s[k]}">${l}</button>`).join('')}</div></div>`; }
-  #wireAids(r) { r.querySelectorAll('[data-aid]').forEach((b) => (b.onclick = () => { const k = b.dataset.aid; this.s[k] = !this.s[k]; b.setAttribute('aria-pressed', this.s[k]); saveSettings(this.s); this.on.setting(k); })); }
+  mount(name, html) { this.root.innerHTML = `<section aria-label="${name}"><div class="side">${html}</div></section>`; this.open = name; return this.root.firstChild; }
+  aids() { return `<div class="opt"><span id="aid-l">Driving aids</span><div class="seg" role="group" aria-labelledby="aid-l">${AIDS.map(([k, l]) => `<button type="button" data-aid="${k}" aria-pressed="${!!this.s[k]}">${l}</button>`).join('')}</div></div>`; }
+  wireAids(r) { r.querySelectorAll('[data-aid]').forEach((b) => (b.onclick = () => { const k = b.dataset.aid; this.s[k] = !this.s[k]; b.setAttribute('aria-pressed', this.s[k]); saveSettings(this.s); this.on.setting(k); })); }
 
-  menu() {
-    const r = this.#mount('Main menu', `<h1>Kestrel<br>Ridge <em>GT</em></h1><p>A 4.2 km circuit, 27 metres of climb, and a 540-horsepower GT car that will punish you for braking late.</p>
-      ${OPTS.map(([k, l, v, only]) => `<div class="opt" data-row="${k}" ${only && this.s.mode !== only ? 'hidden' : ''}><span id="o-${k}">${l}</span><div class="seg" role="group" aria-labelledby="o-${k}">${v.map(([q, t]) => `<button type="button" data-k="${k}" data-v="${q}" aria-pressed="${String(this.s[k]) === String(q)}">${t}</button>`).join('')}</div></div>`).join('')}
-      ${this.#aids()}<div class="acts"><button class="go" type="button">Start</button><button class="plain" id="wheel" type="button">Set up steering wheel</button></div><p id="wheel-msg" role="status" hidden></p>
-      <div class="keys">${KEYS.map(([a, b]) => `<div><b>${a}</b>${b}</div>`).join('')}</div>
-      <p class="credit">Car based on <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener">Car Concept</a> by Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, modified. Midday sky from <a href="https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky" target="_blank" rel="noopener">Poly Haven</a>, CC0.</p>`);
+  options(keys) { return OPTS.filter(([k]) => keys.includes(k)).map(([k, l, v, only]) => `<div class="opt" data-row="${k}" ${only && this.s.mode !== only ? 'hidden' : ''}><span id="o-${k}">${l}</span><div class="seg" role="group" aria-labelledby="o-${k}">${v.map(([q, t]) => `<button type="button" data-k="${k}" data-v="${q}" aria-pressed="${String(this.s[k]) === String(q)}">${t}</button>`).join('')}</div></div>`).join(''); }
+  wireOptions(r) {
     r.querySelectorAll('[data-k]').forEach((b) => (b.onclick = () => {
       const { k, v } = b.dataset; this.s[k] = ['laps', 'rivals', 'wear'].includes(k) ? +v : v; r.querySelectorAll(`[data-k="${k}"]`).forEach((q) => q.setAttribute('aria-pressed', q === b)); saveSettings(this.s);
       if (k === 'mode') OPTS.forEach(([n, , , only]) => { if (only) r.querySelector(`[data-row="${n}"]`).hidden = this.s.mode !== only; }); this.on.setting(k);
     }));
-    this.#wireAids(r); r.querySelector('.go').onclick = () => this.on.start(); this.#wheel(r);
+  }
+  keys() { return `<div class="keys">${KEYS.map(([a, b]) => `<div><b>${a}</b>${b}</div>`).join('')}</div>`; }
+  credit() { return `<p class="credit">Car based on <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener">Car Concept</a> by Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, modified. Midday sky from <a href="https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky" target="_blank" rel="noopener">Poly Haven</a>, CC0.</p>`; }
+
+  solo() {
+    const r = this.mount('Race solo', `<h2>Race solo</h2>${this.options(['mode', 'laps', 'rivals', 'level', 'weather', 'time', 'wear'])}${this.aids()}<div class="acts"><button class="go" type="button">Start</button><button class="plain" type="button" data-a="back">Back</button></div>${this.keys()}`);
+    this.wireOptions(r); this.wireAids(r); r.querySelector('.go').onclick = () => this.on.start(); r.querySelector('[data-a]').onclick = () => this.on.go('home');
   }
 
-  #wheel(r) {
+  wheel(r) {
     const b = r.querySelector('#wheel'), m = r.querySelector('#wheel-msg'); let run = false;
     b.onclick = async () => { if (run) { run = false; return; } run = true; b.textContent = 'Cancel wheel set-up'; m.hidden = false; const ok = await this.on.bindWheel((t) => (m.textContent = t), () => !run || !b.isConnected); if (!ok) m.textContent = 'Wheel set-up cancelled.'; run = false; b.textContent = 'Set up steering wheel'; };
   }
 
   pause(info) {
-    const r = this.#mount('Paused', `<h2>Paused</h2><div class="acts"><button class="go" type="button">Resume</button><button class="plain" data-a="restart" type="button">Restart</button><button class="plain" data-a="quit" type="button">Quit to menu</button></div>${this.#aids()}
+    const r = this.mount('Paused', `<h2>Paused</h2><div class="acts"><button class="go" type="button">Resume</button><button class="plain" data-a="restart" type="button">Restart</button><button class="plain" data-a="quit" type="button">Quit to menu</button></div>${this.aids()}
       <label class="opt"><span>Volume</span><input type="range" min="0" max="1" step="0.05" value="${this.s.volume}"></label>
       <div><p id="trace-l">${info.trace ? 'Speed over the lap: last lap in orange, best lap in purple.' : 'Finish a lap to see your speed trace here.'}</p><canvas id="trace" aria-labelledby="trace-l" ${info.trace ? '' : 'hidden'}></canvas></div>
-      <div class="acts"><button class="plain" data-a="telemetry" type="button" ${info.trace ? '' : 'hidden'}>Download telemetry</button><button class="plain" id="wheel" type="button">Set up steering wheel</button></div><p id="wheel-msg" role="status" hidden></p><div class="keys">${KEYS.map(([a, b]) => `<div><b>${a}</b>${b}</div>`).join('')}</div>`);
+      <div class="acts"><button class="plain" data-a="telemetry" type="button" ${info.trace ? '' : 'hidden'}>Download telemetry</button><button class="plain" id="wheel" type="button">Set up steering wheel</button></div><p id="wheel-msg" role="status" hidden></p>${this.keys()}`);
     r.querySelector('.go').onclick = () => this.on.resume(); r.querySelector('.go').focus(); r.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => this.on[b.dataset.a]()));
-    r.querySelector('input').oninput = (e) => { this.s.volume = +e.target.value; saveSettings(this.s); this.on.setting('volume'); }; this.#wireAids(r); this.#wheel(r); if (info.trace) this.#trace(info.trace);
+    r.querySelector('input').oninput = (e) => { this.s.volume = +e.target.value; saveSettings(this.s); this.on.setting('volume'); }; this.wireAids(r); this.wheel(r); if (info.trace) this.#trace(info.trace);
   }
 
   #trace({ last, best, L }) {
@@ -55,11 +57,11 @@ export class Screens {
 
   results(race) {
     const me = race.playerEntry, lead = race.order[0], ord = ['', '1st', '2nd', '3rd'][me.pos] || me.pos + 'th', fast = Math.min(...race.entries.map((e) => e.best));
-    const r = this.#mount('Results', `<h2>You finished ${ord}</h2><div style="overflow-x:auto"><table><thead><tr><th>Pos</th><th>Driver</th><th>Best lap</th><th>Stops</th><th>Penalty</th><th>Time</th></tr></thead><tbody id="rows"></tbody></table></div><div class="acts"><button class="go" type="button">Race again</button><button class="plain" type="button" data-a="quit">Main menu</button><button class="plain" type="button" data-a="telemetry">Download telemetry</button></div>`);
+    const r = this.mount('Results', `<h2>You finished ${ord}</h2><div style="overflow-x:auto"><table><thead><tr><th>Pos</th><th>Driver</th><th>Best lap</th><th>Stops</th><th>Penalty</th><th>Time</th></tr></thead><tbody id="rows"></tbody></table></div><div class="acts"><button class="go" type="button">Race again</button><button class="plain" type="button" data-a="quit">Main menu</button><button class="plain" type="button" data-a="telemetry">Download telemetry</button></div>`);
     r.querySelector('.go').onclick = () => this.on.restart(); r.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => this.on[b.dataset.a]())); this.fillResults(race);
   }
   fillResults(race) {
     const b = document.getElementById('rows'); if (!b) return; const lead = race.order[0], fast = Math.min(...race.entries.map((e) => e.best));
-    b.innerHTML = race.order.map((e) => `<tr class="${e.player ? 'me' : ''}"><td>${e.pos}</td><td>${e.name}</td><td${e.best === fast && !e.player ? ' style="color:var(--best)"' : ''}>${fmt(e.best)}</td><td>${e.stops}</td><td>${e.penalty ? '+' + e.penalty + ' s' : ''}</td><td>${e.done ? (e === lead ? fmt(e.total) : e.laps.length < lead.laps.length ? `+${lead.laps.length - e.laps.length} lap${lead.laps.length - e.laps.length > 1 ? 's' : ''}` : '+' + (e.total - lead.total).toFixed(3)) : 'Running'}</td></tr>`).join('');
+    b.innerHTML = race.order.map((e) => `<tr class="${e.player ? 'me' : ''}"><td>${e.pos}</td><td>${esc(e.name)}</td><td${e.best === fast && !e.player ? ' style="color:var(--best)"' : ''}>${fmt(e.best)}</td><td>${e.stops}</td><td>${e.penalty ? '+' + e.penalty + ' s' : ''}</td><td>${e.done ? (e === lead ? fmt(e.total) : e.laps.length < lead.laps.length ? `+${lead.laps.length - e.laps.length} lap${lead.laps.length - e.laps.length > 1 ? 's' : ''}` : '+' + (e.total - lead.total).toFixed(3)) : 'Running'}</td></tr>`).join('');
   }
 }

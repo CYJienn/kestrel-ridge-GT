@@ -1,0 +1,75 @@
+// What the browser and the server agree on. No browser or Cloudflare code in here, so both sides and the tests can use it.
+import { DEFAULT_CAR } from '../liveries.js';
+
+export const VERSION = 1;
+export const MAX_CARS = 16, MIN_CARS = 2, MAX_LAPS = 30, NAME_LEN = 14;
+export const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', CODE_LEN = 6; // no 0/O or 1/I/L to mix up
+
+export const CHOICES = {
+  level: ['rookie', 'amateur', 'pro', 'elite'], weather: ['dry', 'damp', 'wet', 'rain'], time: ['midday', 'golden', 'overcast'], wear: [1, 3, 6],
+};
+export const ROOM_DEFAULTS = { max: 8, laps: 3, level: 'amateur', weather: 'dry', time: 'midday', wear: 1 };
+
+/** Socket close codes after which trying again is pointless. */
+export const CLOSED = { 4001: 'You opened this room in another tab.', 4003: 'This room is full.', 4004: 'This room does not exist, or it has closed.', 4005: 'The host removed you from this room.', 4006: 'The game was updated. Reload the page to join.', 4008: 'You left the room.' };
+
+const int = (v, lo, hi, or) => (Number.isFinite(+v) && v !== null && v !== '' ? Math.min(hi, Math.max(lo, Math.round(+v))) : or);
+
+export function cleanSettings(raw, base = ROOM_DEFAULTS) {
+  const r = raw && typeof raw === 'object' ? raw : {}, out = { ...base };
+  out.max = int(r.max, MIN_CARS, MAX_CARS, base.max); out.laps = int(r.laps, 1, MAX_LAPS, base.laps);
+  for (const k in CHOICES) if (CHOICES[k].includes(r[k])) out[k] = r[k];
+  return out;
+}
+
+export function cleanName(raw, or = 'Driver') {
+  const s = String(raw ?? '').normalize('NFC').replace(/[\p{C}<>&"'`]/gu, '').replace(/\s+/g, ' ').trim();
+  return [...s].slice(0, NAME_LEN).join('').trim() || or;
+}
+
+export function cleanCar(raw, base = DEFAULT_CAR) {
+  const r = raw && typeof raw === 'object' ? raw : {}, col = (k) => int(r[k], 0, 0xffffff, base[k]);
+  return { a: col('a'), b: col('b'), c: col('c'), rim: col('rim'), st: int(r.st, 0, 3, base.st), fin: int(r.fin, 0, 2, base.fin), num: int(r.num, 1, 99, base.num) };
+}
+
+/** Three letters for the timing tower. */
+export const shortName = (name) => ([...name.toUpperCase()].filter((c) => /[\p{L}\p{N}]/u.test(c)).slice(0, 3).join('') || 'DRV');
+export const cleanCode = (s) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, CODE_LEN);
+
+// --- Car states -----------------------------------------------------------
+// One binary message holds the cars that one browser drives, all at the same moment of the race clock.
+// Header: type u8, count u8, session u16, clock f32. Then one record per car.
+export const HEAD = 8, REC = 64;
+export const FLAG = { pit: 1, ghost: 2, done: 4, hand: 8, invalid: 16, released: 32 };
+const F = ['x', 'z', 'yaw', 'vx', 'vz', 'wy', 'steer', 'throttle', 'brake', 'progress', 'lapT', 'fuel', 'wear', 'rpm'];
+
+export function writeCars(list, session, clock) {
+  const buf = new ArrayBuffer(HEAD + REC * list.length), v = new DataView(buf);
+  v.setUint8(0, 1); v.setUint8(1, list.length); v.setUint16(2, session, true); v.setFloat32(4, clock, true);
+  list.forEach((c, k) => {
+    const o = HEAD + REC * k;
+    v.setUint8(o, c.i); v.setUint8(o + 1, c.flags); v.setInt8(o + 2, c.gear); v.setUint8(o + 3, Math.min(255, c.lap)); v.setUint8(o + 4, c.gate); v.setUint8(o + 5, Math.min(255, c.warnings)); v.setUint8(o + 6, Math.min(255, c.stops)); v.setUint8(o + 7, Math.min(255, c.penalty));
+    F.forEach((f, j) => v.setFloat32(o + 8 + j * 4, c[f], true));
+  });
+  return buf;
+}
+
+/** Session, clock and which cars are inside, or null if the message is malformed. Cheap enough for the server to run on every message. */
+export function readHead(buf) {
+  if (!(buf instanceof ArrayBuffer) || buf.byteLength < HEAD + REC) return null;
+  const v = new DataView(buf), n = v.getUint8(1);
+  if (v.getUint8(0) !== 1 || n > MAX_CARS || buf.byteLength !== HEAD + REC * n) return null;
+  const cars = []; for (let k = 0; k < n; k++) { const o = HEAD + REC * k; cars.push({ i: v.getUint8(o), lap: v.getUint8(o + 3), progress: v.getFloat32(o + 8 + 36, true) }); }
+  return { session: v.getUint16(2, true), clock: v.getFloat32(4, true), cars };
+}
+
+export function readCars(buf) {
+  const h = readHead(buf); if (!h) return null;
+  const v = new DataView(buf);
+  h.cars = h.cars.map((_, k) => {
+    const o = HEAD + REC * k, c = { i: v.getUint8(o), flags: v.getUint8(o + 1), gear: v.getInt8(o + 2), lap: v.getUint8(o + 3), gate: v.getUint8(o + 4), warnings: v.getUint8(o + 5), stops: v.getUint8(o + 6), penalty: v.getUint8(o + 7) };
+    F.forEach((f, j) => (c[f] = v.getFloat32(o + 8 + j * 4, true)));
+    return c;
+  }).filter((c) => F.every((f) => Number.isFinite(c[f])));
+  return h;
+}

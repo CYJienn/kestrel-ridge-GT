@@ -48,8 +48,8 @@ export function collideBarriers(car, track, onHit) {
   }
 }
 
-/** Oriented-box collision between two cars in the ground plane. */
-export function collideCars(a, b, onHit) {
+/** Oriented-box collision between two cars in the ground plane. `ease` limits how far they are pushed apart at once, for cars whose position is only a prediction. */
+export function collideCars(a, b, onHit, ease = Infinity) {
   const dx = b.x - a.x, dz = b.z - a.z, reach = 2 * a.spec.halfL + 0.4;
   if (dx * dx + dz * dz > reach * reach || Math.abs(a.y - b.y) > 1.6) return false;
   const hl = a.spec.halfL, hw = a.spec.halfW;
@@ -72,7 +72,7 @@ export function collideCars(a, b, onHit) {
     if (Math.abs(ex * q.R[2] + ez * q.R[8]) <= hl + 0.05 && Math.abs(ex * q.R[0] + ez * q.R[6]) <= hw + 0.05) { px += wx; pz += wz; n++; }
   }
   if (!n) { px = (a.x + b.x) / 2; pz = (a.z + b.z) / 2; } else { px /= n; pz /= n; }
-  a.x -= nx * min * 0.5; a.z -= nz * min * 0.5; b.x += nx * min * 0.5; b.z += nz * min * 0.5;
+  const apart = Math.min(min * 0.5, ease); a.x -= nx * apart; a.z -= nz * apart; b.x += nx * apart; b.z += nz * apart;
   const ax = px - a.x, az = pz - a.z, bx = px - b.x, bz = pz - b.z;
   const vx = b.vx + b.wy * bz - a.vx - a.wy * az, vz = b.vz - b.wy * bx - a.vz + a.wy * ax;
   const vn = vx * nx + vz * nz;

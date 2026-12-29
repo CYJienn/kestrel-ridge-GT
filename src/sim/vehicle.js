@@ -91,6 +91,12 @@ export class Vehicle {
     this.#matrix(); this.#derived(0);
   }
 
+  /** Turn the whole car around the vertical axis without disturbing how it sits on its springs. */
+  turn(a) {
+    const [x, y, z, w] = this.q, s = Math.sin(a / 2), c = Math.cos(a / 2);
+    this.q[0] = c * x + s * z; this.q[1] = c * y + s * w; this.q[2] = c * z - s * x; this.q[3] = c * w - s * y;
+  }
+
   ratio(g) { return g === 0 ? 0 : g < 0 ? -this.spec.reverse * this.spec.final : this.spec.gears[g - 1] * this.spec.final; }
 
   shift(dir) {

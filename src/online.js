@@ -1,0 +1,108 @@
+// A room as seen from this browser: follows the server from lobby to qualifying to race to results, and keeps the race in step.
+import { Connection } from './net/connection.js';
+import { packCars, applyCars } from './net/cars.js';
+import { readCars, shortName, CLOSED } from './net/protocol.js';
+import { ROSTER } from './sim/race.js';
+import { botCar } from './liveries.js';
+import { seatToken } from './profile.js';
+
+const SEND_EVERY = 0.05, IDLE_EVERY = 0.25; // seconds between messages while racing, and while the cars stand still
+
+export async function createRoom(settings) {
+  const r = await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(settings) }).catch(() => null), d = await r?.json().catch(() => null);
+  if (!d?.code) throw new Error(d?.error ?? 'The room server did not answer. Check your connection and try again.'); return d.code;
+}
+/** What an invited player sees before joining, or null if there is no such room. */
+export async function roomInfo(code) { const r = await fetch(`/api/rooms/${code}`).catch(() => null); if (!r) throw new Error('The room server did not answer. Check your connection and try again.'); return r.ok ? r.json().catch(() => null) : null; }
+export const inviteLink = (code) => `${location.origin}${location.pathname}?room=${code}`;
+
+export class Online {
+  /** `game` is told about: roomChanged(), sessionStarted(), sessionEnded(results), roomClosed(text). */
+  constructor(game, code) {
+    this.game = game; this.code = code; this.id = 0; this.room = null; this.session = null; this.race = null; this.sent = 0; this.lost = false; this.rejoin = false; this.last = null;
+    this.conn = new Connection({
+      url: `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/rooms/${code}/ws`, token: seatToken(), me: () => game.profile,
+      on: { message: (m) => this.#message(m), cars: (b) => this.#cars(b), status: (s, text) => this.#status(s, text) },
+    });
+  }
+
+  get host() { return this.room?.host === this.id; }
+  get live() { return !!this.session && !!this.race; }
+  get seat() { return this.room?.seats.find((s) => s.id === this.id); }
+  send(m) { return this.conn.send(m); }
+  leave() { this.conn.close(); }
+  /** Seconds since the session's zero, which every browser in the room shares. */
+  clock() { return (this.conn.now() - this.session.base) / 1000; }
+
+  #status(s, text) {
+    if (s === 'closed') { this.game.roomClosed(text ?? CLOSED[4004]); return; }
+    this.lost = s === 'lost'; if (s === 'open') { this.rejoin = true; if (document.hidden || !this.game.ready) this.send({ t: 'away', on: true }); } // someone else keeps our car on the road until we can drive
+  }
+
+  #message(m) {
+    const E = (i) => (this.session?.n === m.n ? this.race?.entries[i] : null);
+    switch (m.t) {
+      case 'welcome': this.id = m.id; break;
+      case 'room': this.room = m.room; if (m.room.phase === 'lobby' && this.session) this.#end(); this.game.roomChanged(); break;
+      case 'session': if (this.session?.n === m.session.n) this.#catchUp(m.session); else this.#begin(m.session); break;
+      case 'run': if (m.n === this.session?.n) this.#drivers(m.r); this.rejoin = false; break;
+      case 'lap': { const e = E(m.i); if (!e?.remote) break; e.laps.push({ t: m.time, valid: m.ok }); e.last = m.time; if (m.best) e.best = m.best; break; }
+      case 'done': { const e = E(m.i); if (!e || e.done) break; this.#home(e, m.time, m.pen); this.game.finished(e); break; }
+      case 'gone': { const e = E(m.i); if (e) { e.gone = true; this.game.retired(e); } break; }
+      case 'results': this.last = m.results; this.#end(); this.game.sessionEnded(m.results); break;
+      case 'note': this.game.say(m.text); break;
+    }
+  }
+
+  #home(e, time, pen) { e.done = true; e.total = time; e.penalty = pen; if (e.driver) e.driver.wantPit = true; else if (!e.remote) this.race.autopilot(e, { ...e.ai, skill: 0.8 }); }
+  #end() { this.session = null; this.race = null; }
+
+  /** A new session: build the race with every car driven elsewhere, then the server says which ones are ours. */
+  #begin(S) {
+    const st = S.settings, race = S.kind === 'race'; this.session = S; this.sent = -Infinity;
+    const grid = S.entries.map((e) => {
+      const livery = e.bot ? botCar(e.rid) : e.car;
+      return { id: e.id, bot: e.bot, player: e.id === this.id, name: e.bot ? ROSTER[e.rid][0] : e.name, code: e.bot ? ROSTER[e.rid][1] : shortName(e.name), rosterId: e.rid, livery, num: livery.num, release: e.release ?? 0, gone: e.gone, away: true };
+    });
+    this.race = this.game.sessionStarted(S, { mode: S.kind, laps: st.laps, level: st.level, wear: st.wear, seed: S.seed, goAt: race ? S.goAt : null, net: true, grid, clock: this.clock() });
+    S.entries.forEach((q, i) => { const e = this.race.entries[i]; e.laps = q.laps.map((t) => ({ t, valid: true })); e.last = q.laps.at(-1) ?? 0; if (q.best) e.best = q.best; if (q.done) this.#home(e, q.time, q.pen ?? 0); });
+  }
+
+  /** Back after a dropout in the same session: trade what each side missed. */
+  #catchUp(S) {
+    S.entries.forEach((q, i) => {
+      const e = this.race.entries[i]; if (q.gone) e.gone = true;
+      if (q.done && !e.done) { this.#home(e, q.time, q.pen ?? 0); return; }
+      if (e.remote) return;
+      e.laps.slice(q.laps.length).forEach((l) => this.send({ t: 'lap', n: S.n, i, time: l.t, ok: l.valid })); if (e.done && !q.done) this.#sendDone(e, i);
+    });
+  }
+
+  #drivers(r) {
+    r.forEach((id, i) => {
+      const e = this.race.entries[i], mine = id === this.id; if (e.gone) return;
+      if (mine && e.remote) { const auto = !e.player || e.done; this.race.take(e, auto); if (e.player && !e.done) this.game.inControl(); }
+      else if (!mine && !e.remote) this.race.release(e);
+    });
+  }
+
+  #cars(buf) {
+    if (!this.live) return; const m = readCars(buf); if (!m || m.session !== this.session.n) return;
+    // While we were away someone else may have driven the bots on. Take over from there, but keep our own car as it is here.
+    if (this.rejoin) for (const s of m.cars) { const e = this.race.entries[s.i]; if (e && !e.remote && !e.player && m.clock > this.sent + 0.3) this.race.release(e); }
+    applyCars(this.race, m);
+  }
+
+  /** Called every frame, after the physics. */
+  update() {
+    const R = this.race, still = R.clock < R.goAt - 1; if (Math.abs(R.clock - this.sent) < (still ? IDLE_EVERY : SEND_EVERY)) return;
+    const buf = packCars(R, this.session.n); if (buf) this.conn.sendCars(buf); if (this.conn.up) this.sent = R.clock;
+  }
+
+  /** Something the race rules noticed about a car we drive. */
+  report(q) {
+    if (!this.live || !q.entry || q.entry.remote) return; const i = this.race.entries.indexOf(q.entry), n = this.session.n;
+    if (q.type === 'lap') this.send({ t: 'lap', n, i, time: q.t, ok: q.valid }); else if (q.type === 'finish') this.#sendDone(q.entry, i);
+  }
+  #sendDone(e, i) { this.send({ t: 'done', n: this.session.n, i, time: e.total, pen: e.penalty, stops: e.stops }); }
+}

@@ -7,12 +7,12 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Track } from './sim/track.js';
 import { KESTREL_RIDGE } from './sim/circuit.js';
 import { Race, DT } from './sim/race.js';
-import { Driver } from './sim/ai.js';
 import { clamp } from './sim/math.js';
 import { noiseTexture } from './render/textures.js';
 import { createSky, loadPhotoSky } from './render/sky.js';
 import { buildWorld } from './render/world.js';
 import { CarFleet, buildCockpit } from './render/car.js';
+import { botCar } from './liveries.js';
 import { loadCarModel } from './render/model.js';
 import { Reflections } from './render/reflections.js';
 import { bakeMaps } from './render/maps.js';
@@ -23,8 +23,12 @@ import { Effects } from './render/effects.js';
 import { CameraRig, VIEWS } from './render/cameras.js';
 import { Sound } from './audio.js';
 import { Input } from './input.js';
-import { Hud, fmt } from './ui/hud.js';
-import { Screens, loadSettings, saveSettings } from './ui/screens.js';
+import { Hud, fmt, esc } from './ui/hud.js';
+import { loadSettings, saveSettings } from './ui/screens.js';
+import { GameScreens } from './ui/rooms.js';
+import { Online, createRoom, roomInfo, inviteLink } from './online.js';
+import { loadProfile, saveProfile } from './profile.js';
+import { ROOM_DEFAULTS, cleanCode } from './net/protocol.js';
 import { loadBest, saveBest } from './records.js';
 
 const WET = { dry: 0, damp: 0.5, wet: 1, rain: 0.8 }, RAIN = { rain: 0.7 };
@@ -41,7 +45,7 @@ const GRADE = {
 };
 
 class Game {
-  constructor() { this.s = loadSettings(); this.state = 'menu'; this.acc = 0; this.fps = 60; this.debug = false; this.scale = 1; this.slow = 0; this.t = 0; }
+  constructor() { this.s = loadSettings(); this.profile = loadProfile(); this.env = { weather: this.s.weather, time: this.s.time }; this.net = null; this.state = 'menu'; this.acc = 0; this.fps = 60; this.debug = false; this.scale = 1; this.slow = 0; this.t = 0; }
 
   async init() {
     const say = async (t) => { document.getElementById('load-text').textContent = t; await new Promise((r) => setTimeout(r, 16)); };
@@ -50,55 +54,150 @@ class Game {
     const R = (this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance', antialias: false, stencil: false }));
     R.shadowMap.enabled = true; installSoftShadows(R, Q); R.toneMapping = THREE.ACESFilmicToneMapping; R.info.autoReset = false;
     this.scene = new THREE.Scene();
-    await say('Surveying the circuit'); this.track = new Track(KESTREL_RIDGE, { wet: WET[this.s.weather], rain: RAIN[this.s.weather] ?? 0 }); this.noise = noiseTexture();
+    await say('Surveying the circuit'); this.track = new Track(KESTREL_RIDGE, { wet: WET[this.env.weather], rain: RAIN[this.env.weather] ?? 0 }); this.noise = noiseTexture();
     const maps = bakeMaps(R, Q); WATER.uFine.value = maps.fine; WATER.uMacro.value = maps.macro; WATER.uCaustic.value = maps.caustic;
     await say('Loading the car and sky'); [this.model, this.photo] = await Promise.all([loadCarModel(Q), loadPhotoSky()]);
     await say('Setting the light'); this.setSky();
     await say('Planting trees and building stands'); this.world = buildWorld(R, this.scene, this.track, this.noise, Q);
     await say('Rolling out the cars'); this.mirror = Q === 'low' ? null : new Reflections(R, this.scene, { size: Q === 'high' ? 256 : 128, faces: Q === 'high' ? 2 : 1 }); this.road = Q === 'low' ? null : new RoadMirror(R, this.scene, Q === 'high' ? 0.5 : 0.35); this.rain = new Rain(this.scene, { low: 2600, medium: 4200, high: 6000 }[Q]); this.fire = new Flames(this.scene, this.noise); this.rig = new CameraRig(this.track); this.fx = new Effects(this.scene, this.track); this.fx.light = this.sky.preset.lit ?? 1;
     this.cockpit = buildCockpit(); this.sound = new Sound(); this.sound.volume = this.s.volume; this.input = new Input(); this.hud = new Hud(this.track);
-    this.screens = new Screens(this.s, { start: () => this.start(), resume: () => this.resume(), restart: () => this.start(), quit: () => this.menu(), telemetry: () => this.exportTelemetry(), setting: (k) => this.changed(k), bindWheel: (say2, stop) => this.input.bind(say2, stop) });
+    this.screens = new GameScreens(this.s, { go: (k) => this.go(k), start: () => this.start(), resume: () => this.resume(), restart: () => this.start(), quit: () => this.menu(), telemetry: () => this.exportTelemetry(), setting: (k) => this.changed(k), bindWheel: (say2, stop) => this.input.bind(say2, stop) });
 
     const samples = { low: 0, medium: 2, high: 4 }[Q], rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples });
     this.comp = new EffectComposer(R, rt); this.comp.addPass(new RenderPass(this.scene, this.rig.cam)); if (Q !== 'low') this.comp.addPass((this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.2, 0.55, 1.35)));
     this.comp.addPass((this.grade = new ShaderPass(GRADE))); this.comp.addPass(new OutputPass());
     addEventListener('resize', () => this.resize()); this.resize();
-    document.addEventListener('visibilitychange', () => { if (document.hidden && this.state === 'drive') this.pause(); });
-    this.menu(); await say('Warming the tires'); this.render(0, 1 / 60);
+    document.addEventListener('visibilitychange', () => {
+      if (this.net) this.net.send({ t: 'away', on: document.hidden }); else if (document.hidden && this.state === 'drive') this.pause();
+      if (document.hidden) this.sound.ctx?.suspend(); else this.sound.ctx?.resume();
+    });
+    for (const k of ['pointerdown', 'keydown']) addEventListener(k, () => { if (this.net) this.sound.start(); }, { once: true });
+    this.menu(); await this.openLink(); await say('Warming the tires'); this.render(0, 1 / 60);
     document.getElementById('loading').classList.add('gone'); setTimeout(() => document.getElementById('loading').remove(), 700);
-    this.last = performance.now(); R.setAnimationLoop((t) => this.frame(t));
+    this.last = performance.now(); R.setAnimationLoop((t) => this.frame(t)); this.ready = true; this.net?.send({ t: 'away', on: document.hidden });
   }
 
   setSky() {
     if (this.sky) { this.scene.remove(this.sky.dome, this.sky.sun, this.sky.sun.target); this.sky.sun.shadow.map?.dispose(); this.sky.sun.dispose(); this.sky.dispose(); }
-    this.sky = createSky(this.renderer, this.scene, this.s.time, this.noise, this.photo, RAIN[this.s.weather] ?? 0); const m = { low: 1024, medium: 2048, high: 4096 }[this.s.quality]; this.sky.sun.shadow.mapSize.set(m, m); this.sky.sun.shadow.bias = -0.00006; this.sky.sun.shadow.normalBias = 0.02;
-    const P = this.sky.preset, sc = P.env * 0.5; WATER.uRain.value = RAIN[this.s.weather] ?? 0; WATER.uSunW.value.copy(this.sky.dir); WATER.uSunC.value.setRGB(...P.sun).multiplyScalar(P.power); WATER.uSkyC.value.setRGB(...P.horizon.map((v, i) => (v + P.zenith[i]) * sc));
-    this.renderer.toneMappingExposure = this.sky.preset.exposure; this.head = this.s.time === 'midday' ? 0 : 1; if (this.fx) this.fx.light = { midday: 1, golden: 0.72, overcast: 0.62 }[this.s.time];
+    this.sky = createSky(this.renderer, this.scene, this.env.time, this.noise, this.photo, RAIN[this.env.weather] ?? 0); const m = { low: 1024, medium: 2048, high: 4096 }[this.s.quality]; this.sky.sun.shadow.mapSize.set(m, m); this.sky.sun.shadow.bias = -0.00006; this.sky.sun.shadow.normalBias = 0.02;
+    const P = this.sky.preset, sc = P.env * 0.5; WATER.uRain.value = RAIN[this.env.weather] ?? 0; WATER.uSunW.value.copy(this.sky.dir); WATER.uSunC.value.setRGB(...P.sun).multiplyScalar(P.power); WATER.uSkyC.value.setRGB(...P.horizon.map((v, i) => (v + P.zenith[i]) * sc));
+    this.renderer.toneMappingExposure = this.sky.preset.exposure; this.head = this.env.time === 'midday' ? 0 : 1; if (this.fx) this.fx.light = { midday: 1, golden: 0.72, overcast: 0.62 }[this.env.time];
+  }
+
+  /** Weather and light come from your own settings, or from the room you are in. */
+  setEnv({ weather, time }) {
+    const rain = weather !== this.env.weather; if (!rain && time === this.env.time) return; this.env = { weather, time };
+    if (rain) this.track.setWet(WET[weather], RAIN[weather] ?? 0); this.setSky(); if (rain) { this.world.setWet(); this.fx.line.geometry.attributes.aL.needsUpdate = true; }
   }
 
   changed(k) {
-    if (k === 'time') this.setSky(); if (k === 'weather') { this.track.setWet(WET[this.s.weather], RAIN[this.s.weather] ?? 0); this.setSky(); this.world.setWet(); this.fx.line.geometry.attributes.aL.needsUpdate = true; if (this.state === 'menu') this.menu(true); }
+    if (k === 'time' || k === 'weather') { this.setEnv(this.s); if (k === 'weather' && this.state === 'menu') this.menu(true); }
     if (k === 'quality') location.reload(); if (k === 'volume') this.sound.volume = this.s.volume; if (this.race && this.state !== 'menu') this.applyAids();
   }
-  applyAids() { const a = this.race.playerEntry.car.assist; for (const k of ['abs', 'tc', 'esc', 'auto']) a[k] = this.s[k]; }
+  applyAids() { const e = this.race.playerEntry; if (!e?.player || e.driver || e.remote) return; for (const k of ['abs', 'tc', 'esc', 'auto']) e.car.assist[k] = this.s[k]; }
 
   setRace(opt) {
     this.fleet?.dispose();
-    this.race = new Race(this.track, opt); this.fleet = new CarFleet(this.scene, this.race.entries, this.noise, this.model, this.mirror); this.fresh = true; this.fleet.snapshot(); this.fx.clear(); this.fire.clear(); this.plane = null; this.rig.cut(); this.acc = 0;
+    const race = (this.race = new Race(this.track, opt)), p = race.playerEntry; if (p && !p.livery) { p.livery = this.profile.car; p.num = this.profile.car.num; }
+    this.watching = !p; race.playerEntry ??= race.entries[0]; this.watched = null; this.stage = !!opt.parked; this.fleet = new CarFleet(this.scene, this.race.entries, this.noise, this.model, this.mirror); this.fresh = true; this.fleet.snapshot(); this.fx.clear(); this.fire.clear(); this.plane = null; this.rig.cut(); this.acc = 0;
   }
 
   menu(keep = false) {
-    this.state = 'menu'; this.hud?.show(false); document.getElementById('debug').hidden = true; this.setRace({ mode: 'race', rivals: 7, laps: 99, level: 'pro', aiPlayer: true, seed: (Math.random() * 1e6) | 0, fuel: 60 });
-    this.race.goAt = this.race.hold = 0; this.focus = this.race.entries[0]; if (!keep) this.screens.menu(); this.world.setLights(0); this.input.capture = false;
+    this.setEnv(this.s); this.offTrack(); this.setRace({ mode: 'race', rivals: 7, laps: 99, level: 'pro', aiPlayer: true, seed: (Math.random() * 1e6) | 0, fuel: 60 });
+    this.race.goAt = this.race.hold = 0; this.focus = this.race.entries[0]; if (!keep) this.screens.home();
+  }
+  /** Out of the car and into the menus. */
+  offTrack() { this.state = 'menu'; this.overlay = false; this.hud?.show(false); this.hud?.watch(null); this.hud?.tags([]); document.getElementById('debug').hidden = true; this.world.setLights(0); this.input.capture = false; }
+
+  /** Cars parked on the grid behind a menu: just yours, or everyone in the room. */
+  park(seats) {
+    const grid = seats.map((q) => ({ id: q.id, bot: q.bot, player: q.id === (this.net?.id ?? 0), name: '', code: '', livery: q.bot ? botCar(q.rid) : q.id === this.net?.id ? { ...this.profile.car } : q.car })); for (const g of grid) g.num = g.livery.num;
+    this.offTrack(); this.setRace({ mode: 'race', laps: 1, grid, parked: true }); this.focus = this.race.playerEntry; this.parked = seats.map((q) => q.id).join();
   }
 
-  start() {
-    this.sound.start(); const s = this.s; this.screens.close(); this.setRace({ mode: s.mode, laps: s.laps, rivals: s.rivals, level: s.level, wear: s.wear, seed: (Math.random() * 1e6) | 0 });
-    this.applyAids(); this.state = 'drive'; this.hud.show(true); this.hud.rows.length = 0; document.getElementById('tower').replaceChildren(); this.hud.secState = ['', '', '']; this.hud.sec.forEach((q) => (q.className = '')); this.view = s.view; this.input.capture = true; this.input.steer = 0; this.input.pressed.clear();
-    this.tele = { cur: [], last: null, best: null, laps: [] }; this.ref = null; try { this.ref = loadBest(s.weather); } catch { /* private mode */ }
-    this.finishT = 0; document.getElementById('view').focus({ preventScroll: true }); this.hud.hint(s.mode === 'race' ? 'Hold the brake. Go when the red lights go out.' : ''); setTimeout(() => this.hud.hint(''), 7000);
+  // --- Menus ---------------------------------------------------------------
+
+  go(k) {
+    if (k === 'home') this.menu(); else if (k === 'solo') this.screens.solo(); else if (k === 'settings') this.screens.settings(); else if (k === 'garage') this.garage(() => this.menu());
+    else if (k === 'create') this.screens.create((this.newRoom ??= { ...ROOM_DEFAULTS }), this.profile, { name: (n) => this.rename(n), back: () => this.menu(), create: async () => { this.sound.start(); this.enter(await createRoom(this.newRoom)); } });
+    else if (k === 'join') this.screens.join(null, this.profile, { back: () => this.menu(), find: async (code) => { const info = await roomInfo(code); if (!info) throw new Error('There is no room with that code. It may have closed.'); this.invited(info); } });
   }
-  pause() { if (this.state !== 'drive') return; this.state = 'paused'; this.input.capture = false; this.screens.pause({ trace: this.tele.last ? { last: this.tele.last, best: this.tele.best, L: this.track.L } : null }); }
+  rename(n) { this.profile.name = n.trim(); saveProfile(this.profile); }
+
+  garage(done) {
+    if (!this.net) this.park([{ id: 0, bot: false, car: this.profile.car }]);
+    this.screens.garage(this.profile, { change: () => { saveProfile(this.profile); this.fleet.repaint(this.race.playerEntry, { ...this.profile.car }); clearTimeout(this.tell); this.tell = setTimeout(() => this.net?.send({ t: 'me', ...this.profile }), 150); }, done });
+  }
+
+  /** Someone opened an invite link, or reloaded the page while in a room. */
+  async openLink() {
+    const code = cleanCode(new URLSearchParams(location.search).get('room')); if (!code) return;
+    let was = null; try { was = sessionStorage.getItem('krgt.room'); } catch { /* private mode */ }
+    if (was === code) { this.enter(code); return; }
+    try { const info = await roomInfo(code); if (info) this.invited(info); else this.roomClosed('That room does not exist, or it has closed. Ask for a new link, or create a room yourself.'); } catch (e) { this.roomClosed(e.message); }
+  }
+  invited(info) {
+    this.park([{ id: 0, bot: false, car: this.profile.car }]); this.setEnv(info.settings);
+    this.screens.join(info, this.profile, { name: (n) => this.rename(n), back: () => { history.replaceState(null, '', location.pathname); this.menu(); }, garage: () => this.garage(() => this.invited(info)), join: () => { this.sound.start(); this.enter(info.code); } });
+  }
+
+  // --- Rooms ---------------------------------------------------------------
+
+  enter(code) { history.replaceState(null, '', `${location.pathname}?room=${code}`); try { sessionStorage.setItem('krgt.room', code); } catch { /* private mode */ } this.net?.leave(); this.results = null; this.parked = null; this.net = new Online(this, code); }
+  leaveRoom() { const n = this.net; this.net = null; n?.leave(); this.forgetRoom(); this.menu(); }
+  forgetRoom() { history.replaceState(null, '', location.pathname); try { sessionStorage.removeItem('krgt.room'); } catch { /* private mode */ } document.getElementById('net').hidden = true; }
+  roomClosed(text) { this.net = null; this.forgetRoom(); this.menu(true); this.screens.home(text); }
+
+  /** Someone joined, left or changed something. */
+  roomChanged() {
+    const N = this.net; if (!N?.room || N.live || N.room.phase !== 'lobby') return; const seats = N.room.seats, open = this.screens.open;
+    this.setEnv(N.room.settings);
+    if (this.parked !== seats.map((q) => q.id).join()) this.park(seats);
+    else for (const q of seats) { const e = this.race.entries.find((x) => x.id === q.id); if (e && !q.bot && !e.player && JSON.stringify(e.livery) !== JSON.stringify(q.car)) this.fleet.repaint(e, q.car); }
+    if (open !== 'Your car' && open !== 'Results') this.lobby();
+  }
+  lobby() {
+    const N = this.net, link = inviteLink(N.code); this.results = null;
+    this.screens.lobby(N, this.profile, {
+      copy: async (b) => { try { await navigator.clipboard.writeText(link); b.textContent = 'Copied'; } catch { document.getElementById('link').select(); b.textContent = document.execCommand('copy') ? 'Copied' : 'Press Ctrl+C'; } setTimeout(() => { b.textContent = 'Copy link'; }, 1800); },
+      bot: () => N.send({ t: 'bot', n: 1 }), fill: () => N.send({ t: 'bot', n: 16 }), kick: (id) => N.send({ t: 'kick', id }), set: (settings) => N.send({ t: 'set', settings }),
+      garage: () => this.garage(() => { this.screens.close(); this.roomChanged(); }), start: () => N.send({ t: 'start' }), ready: () => N.send({ t: 'ready', on: !N.seat?.ready }), leave: () => this.leaveRoom(),
+    }, link);
+  }
+  say(text) { if (this.screens.open === 'Room') this.screens.lobbyNote(text); }
+
+  sessionStarted(S, opt) {
+    this.setEnv(S.settings); this.parked = null; this.results = null; this.screens.close(); this.sound.start(); this.setRace(opt); this.drive(); this.litN = null;
+    if (S.kind === 'race' && this.race.clock < -1) { this.screens.gridLaps = S.settings.laps; this.screens.grid(this.race, S.quali, this.net.id); this.gridUp = true; this.focus = this.race.playerEntry; this.hud.show(false); this.input.capture = false; } else this.gridUp = false;
+    return this.race;
+  }
+  /** The server gave us the wheel: at the start, or after our car was driven for us while we were gone. */
+  inControl() { this.applyAids(); this.input.steer = this.input.thr = this.input.brk = 0; this.rig.cut(); if (this.race.running && this.race.playerEntry.lap > 0) this.hud.note('You are back in the car', 'good'); }
+  finished(e) { if (e.player) this.finishT = 0; if (!e.bot && this.race.opt.mode === 'race') { this.race.order.sort((a, b) => b.done - a.done || (a.done ? a.total - b.total : 0)); this.hud.note(`${e.name} finished P${this.race.order.indexOf(e) + 1}`); } }
+  retired(e) { this.hud.note(`${e.name} left the race`, 'warn'); }
+  sessionEnded(results) {
+    this.screens.close(); this.parked = null; if (!this.net.room) return;
+    if (!results) return; this.results = results; this.park(this.net.room.seats);
+    this.screens.roomResults(results, this.net.id, this.net.host, { lobby: () => { this.screens.close(); this.roomChanged(); }, leave: () => this.leaveRoom() });
+  }
+
+  // --- Driving ---------------------------------------------------------------
+
+  start() {
+    const s = this.s; this.sound.start(); this.setEnv(s); this.screens.close(); this.setRace({ mode: s.mode, laps: s.laps, rivals: s.rivals, level: s.level, wear: s.wear, seed: (Math.random() * 1e6) | 0 }); this.applyAids(); this.drive();
+    this.hud.hint(s.mode === 'race' ? 'Hold the brake. Go when the red lights go out.' : ''); setTimeout(() => { if (!this.net) this.hud.hint(''); }, 7000);
+  }
+  drive() {
+    this.state = 'drive'; this.overlay = false; this.gridUp = false; this.skipWait = false; this.hud.show(true); this.hud.watch(null); this.hud.hint(''); this.hud.rows.length = 0; document.getElementById('tower').replaceChildren(); this.hud.secState = ['', '', '']; this.hud.sec.forEach((q) => (q.className = '')); this.view = this.s.view; this.input.capture = true; this.input.steer = 0; this.input.pressed.clear();
+    this.tele = { cur: [], last: null, best: null, laps: [] }; this.ref = null; try { this.ref = loadBest(this.env.weather); } catch { /* private mode */ }
+    this.finishT = 0; document.getElementById('view').focus({ preventScroll: true });
+  }
+  /** Online, Esc opens a menu but the race goes on. */
+  roomMenu() {
+    this.overlay = true; this.input.capture = false; const N = this.net, back = () => { this.overlay = false; this.input.capture = true; this.screens.close(); document.getElementById('view').focus({ preventScroll: true }); };
+    this.screens.roomPause(N.session?.kind, N.host, { resume: back, leave: () => this.leaveRoom(), stop: () => { back(); N.send({ t: 'stop' }); } });
+  }
+  pause() { if (this.state !== 'drive') return; if (this.net) { if (!this.gridUp) this.roomMenu(); return; } this.state = 'paused'; this.input.capture = false; this.screens.pause({ trace: this.tele.last ? { last: this.tele.last, best: this.tele.best, L: this.track.L } : null }); }
   resume() { this.screens.close(); this.state = 'drive'; this.input.capture = true; this.last = performance.now(); document.getElementById('view').focus({ preventScroll: true }); }
 
   resize() { const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio, { low: 0.8, medium: 1.1, high: 1.6 }[this.s.quality]) * this.scale; this.renderer.setPixelRatio(pr); this.renderer.setSize(w, h, false); this.comp.setPixelRatio(pr); this.comp.setSize(w, h); this.bloom?.setSize(w * pr * 0.5, h * pr * 0.5); this.rig.cam.aspect = w / h; this.rig.cam.updateProjectionMatrix(); this.fx.pm.uniforms.uH.value = h * pr; this.road?.resize(w * pr, h * pr); this.pxH = h * pr; }
@@ -113,46 +212,78 @@ class Game {
 
   update(dt) {
     const I = this.input, drive = this.state === 'drive';
-    I.poll();
-    if (I.hit('Escape', 'KeyP')) { if (drive) this.pause(); else if (this.state === 'paused') this.resume(); }
+    I.poll(); if (this.net) document.getElementById('net').hidden = !this.net.lost;
+    if (I.hit('Escape', 'KeyP')) { if (drive && this.overlay) document.querySelector('[data-a=resume]')?.click(); else if (drive) this.pause(); else if (this.state === 'paused') this.resume(); }
     if (this.state === 'paused') return;
-    const me = this.race.playerEntry, car = me.car;
-    if (drive) {
+    const me = this.race.playerEntry, car = me.car, net = this.net?.live ? this.net : null, hands = drive && me.player && !me.driver && !me.remote;
+    if (net) this.sessionClock();
+    if (drive && this.seated) {
       if (I.hit('KeyC')) { this.s.view = this.view = VIEWS[(VIEWS.indexOf(this.view) + 1) % VIEWS.length]; saveSettings(this.s); this.rig.cut(); }
-      if (I.hit('KeyR') && !me.driver && this.race.running) { this.race.recover(car); me.invalid = true; this.rig.cut(); I.steer = 0; }
+      if (I.hit('KeyR') && hands && this.race.running && me.released) { this.race.recover(car); me.invalid = true; this.rig.cut(); I.steer = 0; }
       if (I.hit('KeyT', 'F3')) { this.debug = !this.debug; document.getElementById('debug').hidden = !this.debug; }
       if (I.hit('BracketLeft', 'BracketRight')) car.brakeBias = clamp(car.brakeBias + (I.hit('BracketRight') ? 0.005 : -0.005), 0.48, 0.68);
     }
-    this.acc = Math.min(this.acc + dt, DT * 10); let n = 0;
+    if (net) { const behind = net.clock() - this.race.clock; if (behind > 0.5) this.race.skip(behind - DT); this.acc = clamp(net.clock() - this.race.clock, 0, 0.5); }
+    else this.acc = Math.min(this.acc + dt, DT * 10);
+    let n = 0;
     while (this.acc >= DT) {
       this.fleet.snapshot();
-      if (drive && !me.driver) { const sh = I.apply(car, DT, this.s); if (sh.up) this.doShift(car, 1); if (sh.down) this.doShift(car, -1); }
-      this.race.step(DT); this.fx.emit(this.race.cars, this.rig.cam.position, DT); this.events(); if (drive) this.record(DT); this.acc -= DT; n++;
+      if (hands && this.overlay) Object.assign(car.ctl, { throttle: 0, brake: 0, steer: 0, handbrake: 0 });
+      else if (hands && !me.driver) { const sh = I.apply(car, DT, this.s); if (sh.up) this.doShift(car, 1); if (sh.down) this.doShift(car, -1); }
+      this.race.step(DT); this.fx.emit(this.race.cars, this.rig.cam.position, DT); this.events(); if (drive && me.player) this.record(DT); this.acc -= DT; n++;
     }
-    if (drive) { const w = car.wheels; I.rumble(car.absActive ? 0.25 : 0, Math.max(0, ...w.map((q) => (q.surf.type === 1 ? 0.55 : q.surf.type === 2 || q.surf.type === 3 ? 0.35 : 0))) * clamp(car.speed / 20, 0, 1)); if (me.done) { this.finishT += dt; if (this.finishT > 4 && this.screens.open !== 'Results') { this.screens.results(this.race); this.hud.show(false); } else if (this.screens.open === 'Results' && (this.resT = (this.resT || 0) + dt) > 0.5) { this.resT = 0; this.screens.fillResults(this.race); } } }
+    net?.update();
+    if (drive) {
+      const w = car.wheels; if (hands) I.rumble(car.absActive ? 0.25 : 0, Math.max(0, ...w.map((q) => (q.surf.type === 1 ? 0.55 : q.surf.type === 2 || q.surf.type === 3 ? 0.35 : 0))) * clamp(car.speed / 20, 0, 1));
+      if (me.done) this.finishT += dt; if (!this.seated) this.follow(dt);
+      // Alone, the results come once the last bot is home, or sooner if you do not want to wait. Online, the server says when.
+      if (!net && me.done && I.hit('Enter')) this.skipWait = true;
+      if (!net && me.done && this.finishT > 4 && (this.skipWait || this.race.entries.every((e) => e.done))) { if (this.screens.open !== 'Results') { this.screens.results(this.race); this.hud.show(false); } else if ((this.resT = (this.resT || 0) + dt) > 0.5) { this.resT = 0; this.screens.fillResults(this.race); } }
+    }
     this.fx.update(dt);
   }
+  /** In your own car, as opposed to watching the others because you have finished or joined too late. */
+  get seated() { const me = this.race.playerEntry; return !this.watching && !(me.done && this.finishT > 4); }
+
+  /** Countdown on the grid screen and before a qualifying lap. */
+  sessionClock() {
+    const R = this.race, me = R.playerEntry;
+    if (this.gridUp) { this.screens.gridIn(R.hold - R.clock); if (R.clock > -1) { this.gridUp = false; this.screens.close(); this.hud.show(true); this.input.capture = true; this.rig.cut(); if (me.player) { this.hud.hint('Hold the brake. Go when the red lights go out.'); setTimeout(() => this.hud.hint(''), 7000); } } }
+    if (R.opt.mode === 'qualify' && me.player && !me.released) { const left = Math.max(1, Math.ceil(me.release - R.clock)); this.hud.hint(`Qualifying: one flying lap, starting at speed in ${left}`); if (left <= 3 && left !== this.beeped) { this.beeped = left; this.sound.beep(520); } }
+  }
+
+  /** Watch the cars that are still racing. Left and right pick another one. */
+  follow(dt) {
+    const R = this.race, I = this.input, on = R.order.filter((e) => !e.gone && e.released), run = on.filter((e) => !e.done), step = I.hit('ArrowRight', 'KeyD') ? 1 : I.hit('ArrowLeft', 'KeyA') ? -1 : 0; let w = this.watched;
+    if (step && on.length) { w = on[(on.indexOf(w) + step + on.length) % on.length]; this.doneT = -1e9; } else if (w?.done || w?.gone) { if ((this.doneT = (this.doneT ?? 0) + dt) > 3) w = null; }
+    if (!w) { w = run[0] ?? on[0] ?? R.playerEntry; this.doneT = 0; } if (w !== this.watched) { this.watched = w; this.rig.cut(); }
+    const n = run.length, quali = R.opt.mode === 'qualify', me = R.playerEntry, got = !me.player ? 'You joined during a race. You are in the next one.' : quali ? `Your lap: ${fmt(me.total)}, P${me.pos} so far.` : `You finished P${me.pos}.`;
+    this.hud.watch(`<b>${esc(w.name)}</b><span>${got} ${n ? `Waiting for ${n === 1 ? esc(run[0].name) : `${n} cars`} to finish.` : 'Everyone is home.'}</span><span>\u2190 \u2192 to watch another car${this.net ? '' : ', Enter for the results so far'}</span>`);
+  }
+
   doShift(car, d) { if (car.shift(d)) this.sound.burst(d > 0 ? 900 : 600, 0.05, 0.16, 'bandpass'); }
 
   events() {
     const me = this.race.playerEntry, H = this.hud, live = this.state === 'drive';
     for (const e of this.race.drain()) {
-      if (e.type === 'hit') { if (e.v > 2.2) this.fx.sparks(e.x, e.y - 0.1, e.z, e.v); if (live && (e.car === me.car || e.other === me.car)) { this.sound.impact(e.v); this.rig.shake = Math.min(3, this.rig.shake + e.v * 0.18); } continue; }
-      if (!live) continue; const mine = e.entry === me;
-      if (e.type === 'go') { this.world.setLights(0); H.lights(0, false); H.hint(''); H.note('Go', 'good', 1300); this.sound.beep(980, 0.5); }
+      if (e.type === 'hit') { if (e.v > 2.2) this.fx.sparks(e.x, e.y - 0.1, e.z, e.v); if (live && me.player && (e.car === me.car || e.other === me.car)) { this.sound.impact(e.v); this.rig.shake = Math.min(3, this.rig.shake + e.v * 0.18); } continue; }
+      if (!live) continue; const mine = e.entry === me && me.player, quali = this.race.opt.mode === 'qualify'; this.net?.report(e);
+      if (e.type === 'go') { this.world.setLights(0); H.lights(0, false); if (this.race.time < 1) { H.hint(''); H.note('Go', 'good', 1300); this.sound.beep(980, 0.5); } }
+      else if (e.type === 'release' && mine) { H.hint(''); H.note('Your flying lap starts at the line', 'good', 3000); this.sound.beep(980, 0.5); this.rig.cut(); this.input.steer = 0; }
       else if (e.type === 'sector' && mine) { const i = e.i, all = Math.min(...this.race.entries.map((q) => q.bestSectors[i])); H.sector(i, e.t <= all + 1e-6 ? 'best' : e.t <= me.bestSectors[i] + 1e-6 ? 'good' : 'slow'); }
       else if (e.type === 'lap' && mine) this.lapDone(e);
-      else if (e.type === 'limits' && mine) H.note(this.race.opt.mode === 'race' ? `Track limits: warning ${((e.n - 1) % 4) + 1} of 3` : 'Track limits: this lap won\u2019t count', 'warn');
+      else if (e.type === 'limits' && mine) H.note(quali ? 'Track limits. Next time costs 2 seconds' : this.race.opt.mode === 'race' ? `Track limits: warning ${((e.n - 1) % 4) + 1} of 3` : 'Track limits: this lap won\u2019t count', 'warn');
       else if (e.type === 'penalty' && mine) H.note(`${e.why}: ${e.add} second penalty`, 'bad', 3600);
       else if (e.type === 'pit' && mine) H.note('Fuel and tires: hold still', '', 5000); else if (e.type === 'pitdone' && mine) H.note('Go. Pit limiter is on until the exit.', 'good');
-      else if (e.type === 'finish' && mine) { H.note(`Finished P${me.pos}`, me.pos === 1 ? 'best' : 'good', 4000); this.finishT = 0; me.driver = new Driver(me.car, this.track, { skill: 0.8 }); me.car.assist.tc = me.car.assist.abs = me.car.assist.auto = true; }
+      else if (e.type === 'finish' && mine) { H.note(quali ? `Qualifying lap ${fmt(me.total)}${me.penalty ? `, with ${me.penalty} s for track limits` : ''}` : `Finished P${me.pos}`, me.pos === 1 ? 'best' : 'good', 4000); this.finishT = 0; this.race.autopilot(me, { ...me.ai, skill: 0.8 }); }
+      else if (e.type === 'finish' && !e.entry.bot) this.finished(e.entry);
     }
   }
 
   lapDone(e) {
-    const T = this.tele, H = this.hud, lap = { t: e.t, valid: e.valid, w: this.s.weather, rows: T.cur }; H.sector(2, 'slow'); const me = e.entry;
+    const T = this.tele, H = this.hud, lap = { t: e.t, valid: e.valid, w: this.env.weather, rows: T.cur }; H.sector(2, 'slow'); const me = e.entry;
     H.sector(2, me.sectors[2] <= Math.min(...this.race.entries.map((q) => q.bestSectors[2])) + 1e-6 ? 'best' : me.sectors[2] <= me.bestSectors[2] + 1e-6 ? 'good' : 'slow');
-    T.last = lap; T.laps.push(lap); if (e.valid && (!T.best || e.t < T.best.t)) T.best = lap; H.note(e.valid ? `${fmt(e.t)}${e.pb ? ', your best' : ''}` : `${fmt(e.t)}, not counted`, e.valid ? (e.pb ? 'best' : '') : 'warn', 3600);
+    T.last = lap; T.laps.push(lap); if (e.valid && (!T.best || e.t < T.best.t)) T.best = lap; if (this.race.opt.mode !== 'qualify') H.note(e.valid ? `${fmt(e.t)}${e.pb ? ', your best' : ''}` : `${fmt(e.t)}, not counted`, e.valid ? (e.pb ? 'best' : '') : 'warn', 3600);
     if (e.valid && (!this.ref || e.t < this.ref.t)) { this.ref = { t: e.t, w: lap.w, rows: lap.rows.map(({ s, t }) => ({ s: Math.round(s * 10) / 10, t: Math.round(t * 1000) / 1000 })) }; try { saveBest(this.ref); } catch { /* full */ } }
   }
 
@@ -170,17 +301,24 @@ class Game {
     if (!P || n.y < 0.7 || P.p.distanceToSquared(p) > 400) return (this.plane = { p, n: n.y < 0.7 ? new THREE.Vector3(0, 1, 0) : n }); P.n.lerp(n, 0.2).normalize(); const gap = p.clone().sub(P.p).dot(P.n); P.p.copy(p).addScaledVector(P.n, -gap * 0.35); return P;
   }
 
+  /** Where the names of the other players go on the screen. */
+  nameTags(entry, cam) {
+    cam.updateMatrixWorld(); const out = [], v = new THREE.Vector3();
+    for (const c of this.fleet.cars) { const e = c.e; if (e.bot || e === entry || e.gone) continue; const d = cam.position.distanceTo(c.pos); if (d > 160) continue; v.copy(c.pos); v.y += 1.05; v.project(cam); if (v.z > 1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) continue; out.push({ key: e, text: e.name, x: (v.x + 1) * innerWidth / 2, y: (1 - v.y) * innerHeight / 2, k: clamp((160 - d) / 60, 0, 1) }); }
+    return out;
+  }
+
   render(now, dt) {
-    const race = this.race, menu = this.state === 'menu', me = race.playerEntry, tv = menu || (me.done && this.finishT > 4), entry = menu ? this.focus : me; let view = menu ? 'show' : tv ? 'tv' : this.view;
-    if (menu && this.menuT !== undefined && (this.menuT += dt) > 26) { this.menuT = 0; this.focus = race.order[0]; this.rig.cut(); } this.menuT ??= 0; if (this.state !== 'paused') this.t += dt;
+    const race = this.race, menu = this.state === 'menu' || this.gridUp, me = race.playerEntry, tv = menu || !this.seated, entry = menu ? this.focus : tv ? this.watched ?? me : me; let view = menu ? 'show' : tv ? 'tv' : this.view;
+    if (menu && !this.stage && !this.gridUp && this.menuT !== undefined && (this.menuT += dt) > 26) { this.menuT = 0; this.focus = race.order[0]; this.rig.cut(); } this.menuT ??= 0; if (this.state !== 'paused') this.t += dt;
     const inside = view === 'cockpit'; this.fleet.update(clamp(this.acc / DT, 0, 1), { cockpit: inside ? entry : null, head: this.head, cam: this.rig.cam.position }); const c = this.fleet.cars.find((q) => q.e === entry), car = entry.car;
     if (this.cockpit.parent !== c.root) c.root.add(this.cockpit); this.cockpit.visible = inside; const delta = menu ? null : this.delta(); if (inside) this.cockpit.userData.update(car, car.steer, this.t, { lap: Math.max(1, me.lap), delta });
     if (this.state !== 'paused') this.rig.update(dt, car, c.pos, c.quat, view, this.state === 'drive' && this.input.keys.has('KeyV'));
     const cam = this.rig.cam, fwd = new THREE.Vector3(); cam.getWorldDirection(fwd); fwd.y = 0; fwd.normalize(); const size = view === 'tv' ? 60 : 46; this.sky.follow((tv ? c.pos.clone() : cam.position.clone().addScaledVector(fwd, size * 0.78)), size); this.sky.mat.uniforms.uTime.value = this.t; this.world.update(cam.position);
     this.fx.line.visible = !tv && this.s.line; this.fx.lineU.uS.value = car.proj.s; this.fx.lineU.uV.value = car.vf;
     this.grade.uniforms.uBlur.value = tv ? 0 : clamp((car.speed - 30) / 60, 0, 1) * (inside ? 0.022 : 0.05); this.grade.uniforms.uTime.value = this.t % 10;
-    if (this.state === 'drive') { if (!race.running) { if (race.lights !== this.litN) { if (race.lights) this.sound.beep(520); this.world.setLights(race.lights); } this.litN = race.lights; this.hud.lights(race.lights, true); } this.hud.update(race, now, { delta }); if (this.debug) this.hud.debug(car, this.fps); }
-    this.sound.update(car, race.cars, cam, view, this.state === 'drive');
+    if (this.state === 'drive' && !this.gridUp) { if (!race.running) { if (race.lights !== this.litN) { if (race.lights) this.sound.beep(520); this.world.setLights(race.lights); } this.litN = race.lights; this.hud.lights(race.lights, true); } this.hud.update(race, now, { delta }); if (race.opt.net) this.hud.tags(this.nameTags(entry, cam)); if (this.debug) this.hud.debug(car, this.fps); }
+    this.sound.update(car, race.cars, cam, view, this.state === 'drive' && !this.gridUp);
     const live = this.state === 'paused' ? 0 : dt; cam.updateMatrixWorld(); WATER.uClock.value = this.t % 3600; this.fleet.px.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / this.pxH; this.rain.update(cam, live, this.pxH);
     if (live) this.fire.update(this.fleet.cars, live, this.t % 60, cam.position, (who, p) => { if (this.state === 'drive') this.sound.burst(150 + 120 * Math.random(), 0.07, (who === car ? 0.3 : 0.08) * p, 'lowpass'); });
     this.renderer.info.reset(); WATER.uMirrorOn.value = 0;
