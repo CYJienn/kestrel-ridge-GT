@@ -5,6 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kestrel Ridge GT</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%2314181c'/><path d='M7 24 15 8h4l-3 6h9L12 24z' fill='%23ff6a13'/></svg>">
+  <script>
+    // While an update is being published, a page can ask for a file that is already gone. Load the new page instead, a few times at most.
+    addEventListener('error', function (e) {
+      if (!e.target || e.target.tagName !== 'SCRIPT') return;
+      var n = 0; try { n = +sessionStorage.getItem('krgt.retry') || 0; sessionStorage.setItem('krgt.retry', n + 1); } catch (x) { n = 9; }
+      setTimeout(function () { var t = document.getElementById('load-text'); if (t) t.textContent = n < 5 ? 'Getting the latest version' : 'Could not load the game. Reload the page to try again.'; }, 0);
+      if (n < 5) setTimeout(function () { location.reload(); }, 3000);
+    }, true);
+  </script>
   <link rel="stylesheet" href="/src/ui/style.css">
 </head>
 <body>

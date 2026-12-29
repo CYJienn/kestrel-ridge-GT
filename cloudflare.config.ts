@@ -6,7 +6,7 @@ export default defineConfig({
     name: 'kestrel-ridge-gt',
     compatibilityDate: '2026-12-01',
     entrypoint: './server/index.js',
-    assets: { notFoundHandling: 'single-page-application', runWorkerFirst: ['/api/*'] },
+    assets: { runWorkerFirst: ['/api/*'] },
     // Each room is one Durable Object. The free plan needs the sqlite kind.
     exports: { RaceRoom: exports.durableObject({ storage: 'sqlite' }) },
     observability: { enabled: true },
