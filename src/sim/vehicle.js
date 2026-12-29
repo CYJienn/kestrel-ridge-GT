@@ -68,7 +68,7 @@ export class Vehicle {
 
   place(s, d, yawOff = 0, speed = 0) {
     const p = this.track.worldAt(s, d), o = this.wheels[0].surf;
-    this.track.surface(p.x, p.z, -1, o);
+    this.track.surface(p.x, p.z, Math.floor((((s % this.track.L) + this.track.L) % this.track.L) / this.track.ds) % this.track.n, o);
     this.x = p.x; this.z = p.z; this.y = o.y + this.spec.cgH + 0.01;
     const yaw = p.yaw + yawOff, g = this.track.sample(this.track.grade, s), xs = this.track.sample(this.track.xs, s);
     // Yaw, then pitch and roll to match the road.

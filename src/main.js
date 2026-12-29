@@ -28,9 +28,10 @@ import { Touch } from './ui/touch.js';
 import { Recorder, Replay } from './sim/replay.js';
 import { keyNames } from './keys.js';
 import { Hud, fmt, esc } from './ui/hud.js';
-import { loadSettings } from './ui/screens.js';
+import { loadSettings, saveSettings } from './ui/screens.js';
 import { GameScreens } from './ui/rooms.js';
 import { Online, createRoom, roomInfo, inviteLink } from './online.js';
+import { loadSolo, saveSolo } from './net/local.js';
 import { loadProfile, saveProfile } from './profile.js';
 import { ROOM_DEFAULTS, MAX_CARS, cleanCode } from './net/protocol.js';
 import { loadBest, saveBest } from './records.js';
@@ -65,21 +66,21 @@ class Game {
     await say('Planting trees and building stands'); this.world = buildWorld(R, this.scene, this.track, this.noise, Q);
     await say('Rolling out the cars'); this.mirror = Q === 'low' ? null : new Reflections(R, this.scene, { size: Q === 'high' ? 256 : 128, faces: Q === 'high' ? 2 : 1 }); this.road = Q === 'low' ? null : new RoadMirror(R, this.scene, Q === 'high' ? 0.5 : 0.35); this.rain = new Rain(this.scene, { low: 2600, medium: 4200, high: 6000 }[Q]); this.fire = new Flames(this.scene, this.noise); this.rig = new CameraRig(this.track); this.fx = new Effects(this.scene, this.track); this.fx.light = this.sky.preset.lit ?? 1;
     this.cockpit = buildCockpit(); this.sound = new Sound(); this.sound.volume = this.s.volume; this.input = new Input(); this.touch = new Touch(this.input, () => this.s.steer); this.rear = new RearView(R, this.scene, Q); this.hud = new Hud(this.track);
-    document.getElementById('watch').addEventListener('click', (e) => { const b = e.target.closest('[data-step]'); if (b) { this.stepTo = +b.dataset.step; b.blur(); } else if (e.target.closest('.now')) this.results0 = true; });
-    this.screens = new GameScreens(this.s, { go: (k) => this.go(k), start: () => this.start(), resume: () => this.resume(), restart: () => this.start(), quit: () => this.menu(), telemetry: () => this.exportTelemetry(), setting: (k) => this.changed(k), bindWheel: (say2, stop) => this.input.bind(say2, stop) }, this.input.map);
+    document.getElementById('watch').addEventListener('click', (e) => { const b = e.target.closest('[data-step]'); if (b) { this.stepTo = +b.dataset.step; b.blur(); } else if (e.target.closest('.now')) this.enough = true; });
+    this.screens = new GameScreens(this.s, { go: (k) => this.go(k), resume: () => this.resume(), quit: () => this.leaveRoom(), telemetry: () => this.exportTelemetry(), setting: (k) => this.changed(k), bindWheel: (say2, stop) => this.input.bind(say2, stop) }, this.input.map);
 
     const samples = { low: 0, medium: 2, high: 4 }[Q], rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples });
     this.comp = new EffectComposer(R, rt); this.comp.addPass(new RenderPass(this.scene, this.rig.cam)); if (Q !== 'low') this.comp.addPass((this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.2, 0.55, 1.35)));
     this.comp.addPass((this.grade = new ShaderPass(GRADE))); this.comp.addPass(new OutputPass());
     addEventListener('resize', () => this.resize()); this.resize();
     document.addEventListener('visibilitychange', () => {
-      if (this.net) this.net.send({ t: 'away', on: document.hidden }); else if (document.hidden && this.state === 'drive') this.pause();
+      if (this.net && !this.solo) this.net.send({ t: 'away', on: document.hidden }); else if (document.hidden) this.pause();
       if (document.hidden) this.sound.ctx?.suspend(); else this.sound.ctx?.resume();
     });
     for (const k of ['pointerdown', 'keydown']) addEventListener(k, () => { if (this.net) this.sound.start(); }, { once: true });
     this.menu(); await this.openLink(); await say('Warming the tires'); this.render(0, 1 / 60);
     document.getElementById('loading').classList.add('gone'); setTimeout(() => document.getElementById('loading').remove(), 700);
-    this.last = performance.now(); R.setAnimationLoop((t) => this.frame(t)); this.ready = true; this.net?.send({ t: 'away', on: document.hidden });
+    this.last = performance.now(); R.setAnimationLoop((t) => this.frame(t)); this.ready = true; if (!this.solo) this.net?.send({ t: 'away', on: document.hidden });
   }
 
   setSky() {
@@ -96,7 +97,6 @@ class Game {
   }
 
   changed(k) {
-    if (k === 'time' || k === 'weather') { this.setEnv(this.s); if (k === 'weather' && this.state === 'menu') this.menu(true); }
     if (k === 'quality') location.reload(); if (k === 'volume') this.sound.volume = this.s.volume; if (this.race && this.state !== 'menu') this.applyAids();
   }
   applyAids() { const e = this.race.playerEntry; if (!e?.player || e.driver || e.remote) return; for (const k of ['abs', 'tc', 'esc', 'auto']) e.car.assist[k] = this.s[k]; }
@@ -124,7 +124,7 @@ class Game {
   // --- Menus ---------------------------------------------------------------
 
   go(k) {
-    if (k === 'home') this.menu(); else if (k === 'solo') this.screens.solo(); else if (k === 'settings') this.screens.settings(); else if (k === 'controls') this.screens.controls(() => this.screens.home()); else if (k === 'garage') this.garage(() => this.menu());
+    if (k === 'home') this.menu(); else if (k === 'solo') this.openSolo(); else if (k === 'settings') this.screens.settings(); else if (k === 'controls') this.screens.controls(() => this.screens.home()); else if (k === 'garage') this.garage(() => this.menu());
     else if (k === 'create') this.screens.create((this.newRoom ??= { ...ROOM_DEFAULTS }), this.profile, { name: (n) => this.rename(n), back: () => this.menu(), create: async () => { this.sound.start(); this.enter(await createRoom(this.newRoom)); } });
     else if (k === 'join') this.screens.join(null, this.profile, { back: () => this.menu(), find: async (code) => { const info = await roomInfo(code); if (!info) throw new Error('There is no room with that code. It may have closed.'); this.invited(info); } });
   }
@@ -149,6 +149,12 @@ class Game {
 
   // --- Rooms ---------------------------------------------------------------
 
+  /** Racing alone: a room of your own with the same rules, that runs in this browser. */
+  get solo() { return !!this.net?.solo; }
+  openSolo() { this.results = null; this.parked = null; this.net = new Online(this, 'SOLO', loadSolo(this.s)); }
+  /** Remember what was set up. Weather, light and wear also count for practice and for the start page. */
+  keepSolo() { const R = this.net.room, { weather, time, wear } = R.settings; saveSolo(R); Object.assign(this.s, { weather, time, wear }); saveSettings(this.s); }
+
   enter(code) { history.replaceState(null, '', `${location.pathname}?room=${code}`); try { sessionStorage.setItem('krgt.room', code); } catch { /* private mode */ } this.net?.leave(); this.results = null; this.parked = null; this.net = new Online(this, code); }
   leaveRoom() { const n = this.net; this.net = null; n?.leave(); this.forgetRoom(); this.menu(); }
   forgetRoom() { history.replaceState(null, '', location.pathname); try { sessionStorage.removeItem('krgt.room'); } catch { /* private mode */ } document.getElementById('net').hidden = true; }
@@ -158,7 +164,7 @@ class Game {
   roomChanged() {
     const N = this.net; if (!N?.room || N.live || N.room.phase !== 'lobby') return; const seats = N.room.seats, open = this.screens.open;
     if (this.replay && open === 'Results') return; // the cars of the last race are still on show
-    this.setEnv(N.room.settings);
+    if (N.solo) this.keepSolo(); this.setEnv(N.room.settings);
     if (this.parked !== seats.map((q) => q.id).join()) this.park(seats);
     else for (const q of seats) { const e = this.race.entries.find((x) => x.id === q.id); if (e && !q.bot && !e.player && JSON.stringify(e.livery) !== JSON.stringify(q.car)) this.fleet.repaint(e, q.car); }
     if (open !== 'Your car' && open !== 'Results' && open !== 'Controls') this.lobby();
@@ -168,7 +174,7 @@ class Game {
     this.screens.lobby(N, this.profile, {
       copy: async (b) => { try { await navigator.clipboard.writeText(link); b.textContent = 'Copied'; } catch { document.getElementById('link').select(); b.textContent = document.execCommand('copy') ? 'Copied' : 'Press Ctrl+C'; } setTimeout(() => { b.textContent = 'Copy link'; }, 1800); },
       bot: () => N.send({ t: 'bot', n: 1 }), fill: () => N.send({ t: 'bot', n: MAX_CARS }), level: (id, level) => N.send({ t: 'level', id, level }), kick: (id) => N.send({ t: 'kick', id }), set: (settings) => N.send({ t: 'set', settings }),
-      garage: () => this.garage(() => { this.screens.close(); this.roomChanged(); }), controls: () => this.screens.controls(() => { this.screens.close(); this.roomChanged(); }), start: () => N.send({ t: 'start' }), ready: () => N.send({ t: 'ready', on: !N.seat?.ready }), leave: () => this.leaveRoom(),
+      garage: () => this.garage(() => { this.screens.close(); this.roomChanged(); }), controls: () => this.screens.controls(() => { this.screens.close(); this.roomChanged(); }), start: () => N.send({ t: 'start' }), practice: () => { this.net = null; N.leave(); this.practice(); }, mode: (m) => { this.s.mode = m; saveSettings(this.s); this.lobby(); }, ready: () => N.send({ t: 'ready', on: !N.seat?.ready }), leave: () => this.leaveRoom(),
     }, link);
   }
   say(text) { if (this.screens.open === 'Room') this.screens.lobbyNote(text); }
@@ -188,7 +194,7 @@ class Game {
     this.screens.close(); this.parked = null; if (!this.net.room) return;
     if (!results) return; this.results = results; const R = this.race, order = results.rows.map((q) => R.entries.find((e) => e.id === q.id)).filter(Boolean); this.offTrack();
     if (!R.opt.net || !this.playback(order)) this.park(this.net.room.seats);
-    this.screens.roomResults(results, this.net.id, this.net.host, { lobby: () => { this.screens.close(); this.roomChanged(); }, leave: () => this.leaveRoom() });
+    this.screens.roomResults(results, this.net.id, this.net.host, { solo: this.solo, again: () => this.net.send({ t: 'start' }), telemetry: () => this.exportTelemetry(), lobby: () => { this.screens.close(); this.roomChanged(); }, leave: () => this.leaveRoom() });
     if (this.replay) this.screens.reel(this.replay, (k) => this.replay.play(k));
   }
 
@@ -197,12 +203,10 @@ class Game {
 
   // --- Driving ---------------------------------------------------------------
 
-  start() {
-    const s = this.s; this.sound.start(); this.setEnv(s); this.screens.close(); this.setRace({ mode: s.mode, laps: s.laps, rivals: s.rivals, level: s.level, wear: s.wear, seed: (Math.random() * 1e6) | 0 }); this.applyAids(); this.drive();
-    this.tip(s.mode === 'race' ? 'Hold the brake. Go when the red lights go out.' : '');
-  }
+  /** Alone on the track, for as long as you like. */
+  practice() { const s = this.s; this.sound.start(); this.setEnv(s); this.screens.close(); this.setRace({ mode: 'practice', wear: s.wear, seed: (Math.random() * 1e6) | 0 }); this.applyAids(); this.drive(); }
   drive() {
-    this.state = 'drive'; this.overlay = false; this.gridUp = false; this.skipWait = false; this.hud.show(true); this.hud.watch(null); this.hud.hint(''); this.hud.rows.length = 0; document.getElementById('tower').replaceChildren(); this.hud.secState = ['', '', '']; this.hud.sec.forEach((q) => (q.className = '')); this.tvView = 'tv'; this.input.capture = true; this.input.steer = 0; this.input.pressed.clear();
+    this.state = 'drive'; this.overlay = false; this.gridUp = false; this.hud.show(true); this.hud.watch(null); this.hud.hint(''); this.hud.rows.length = 0; document.getElementById('tower').replaceChildren(); this.hud.secState = ['', '', '']; this.hud.sec.forEach((q) => (q.className = '')); this.tvView = 'tv'; this.input.capture = true; this.input.steer = 0; this.input.pressed.clear();
     this.tele = { cur: [], last: null, best: null, laps: [] }; this.ref = null; try { this.ref = loadBest(this.env.weather); } catch { /* private mode */ }
     this.finishT = 0; document.getElementById('view').focus({ preventScroll: true });
   }
@@ -213,8 +217,11 @@ class Game {
     this.overlay = true; this.input.capture = false; const N = this.net, back = () => { this.overlay = false; this.input.capture = true; this.screens.close(); document.getElementById('view').focus({ preventScroll: true }); };
     this.screens.roomPause(N.session?.kind, N.host, { resume: back, leave: () => this.leaveRoom(), controls: () => this.screens.controls(() => this.roomMenu()), stop: () => { back(); N.send({ t: 'stop' }); } });
   }
-  pause() { if (this.state !== 'drive') return; if (this.net) { if (!this.gridUp) this.roomMenu(); return; } this.state = 'paused'; this.input.capture = false; this.pauseMenu(); }
-  pauseMenu() { this.screens.pause({ controls: () => this.screens.controls(() => this.pauseMenu()), trace: this.tele.last ? { last: this.tele.last, best: this.tele.best, L: this.track.L } : null }); }
+  pause() { if (this.state !== 'drive') return; if (this.gridUp) return; if (this.net && !this.solo) { if (!this.overlay) this.roomMenu(); return; } this.state = 'paused'; this.input.capture = false; this.pauseMenu(); }
+  pauseMenu() {
+    const N = this.net, kind = N?.session?.kind;
+    this.screens.pause({ kind, restart: () => { this.resume(); if (N) N.conn.restart(); else this.practice(); }, stop: () => { this.resume(); N.send({ t: 'stop' }); }, controls: () => this.screens.controls(() => this.pauseMenu()), trace: this.tele.last ? { last: this.tele.last, best: this.tele.best, L: this.track.L } : null });
+  }
   resume() { this.screens.close(); this.state = 'drive'; this.input.capture = true; this.last = performance.now(); document.getElementById('view').focus({ preventScroll: true }); }
 
   resize() { const w = innerWidth, h = innerHeight, pr = Math.min(devicePixelRatio, (matchMedia('(pointer: coarse)').matches ? { low: 1.25, medium: 1.6, high: 2 } : { low: 0.8, medium: 1.1, high: 1.6 })[this.s.quality]) * this.scale; this.renderer.setPixelRatio(pr); this.renderer.setSize(w, h, false); this.comp.setPixelRatio(pr); this.comp.setSize(w, h); this.bloom?.setSize(w * pr * 0.5, h * pr * 0.5); this.rig.cam.aspect = w / h; this.rig.cam.updateProjectionMatrix(); this.fx.pm.uniforms.uH.value = h * pr; this.road?.resize(w * pr, h * pr); this.pxH = h * pr; }
@@ -233,6 +240,7 @@ class Game {
     this.touch.update(drive && !this.overlay && !this.gridUp, this.seated && this.race.playerEntry.player, this.s.auto); if (this.tipT > 0 && (this.tipT -= dt) <= 0) this.hud.hint('');
     if (I.key('Escape') || I.hit('pause')) { if (drive && this.overlay) document.querySelector('#screens .go')?.click(); else if (drive) this.pause(); else if (this.state === 'paused') this.resume(); }
     if (this.state === 'paused') return;
+    if (this.solo) this.net.conn.advance(Math.min(dt, DT * 10)); // a slow computer slows the race down instead of skipping parts of it
     if (this.replay) { const k = this.replay.k; this.fleet.snapshot(); if (this.screens.open === 'Results') { if (I.key('ArrowLeft')) this.replay.play(k - 1); if (I.key('ArrowRight')) this.replay.play(k + 1); } this.replay.update(dt); this.acc = DT; this.screens.reelTick(this.replay); this.fx.update(dt); return; }
     const me = this.race.playerEntry, car = me.car, net = this.net?.live ? this.net : null, hands = drive && me.player && !me.driver && !me.remote;
     if (net) this.sessionClock();
@@ -257,12 +265,8 @@ class Game {
     if (drive) {
       const w = car.wheels; if (hands) I.rumble(car.absActive ? 0.25 : 0, Math.max(0, ...w.map((q) => (q.surf.type === 1 ? 0.55 : q.surf.type === 2 || q.surf.type === 3 ? 0.35 : 0))) * clamp(car.speed / 20, 0, 1));
       if (me.done) this.finishT += dt; if (!this.seated) this.follow(dt); this.hud.timer(net ? net.left : null);
-      // Alone, the results come once the last bot is home, or sooner if you do not want to wait. Online, the server says when.
-      if (!net && me.done && (I.key('Enter') || this.results0)) this.skipWait = true; this.results0 = false;
-      if (!net && me.done && this.finishT > 4 && (this.skipWait || this.race.entries.every((e) => e.done))) { 
-        if (this.screens.open !== 'Results') { this.screens.results(this.race); this.hud.show(false); } else if ((this.resT = (this.resT || 0) + dt) > 0.5) { this.resT = 0; this.screens.fillResults(this.race); }
-        if (this.race.entries.every((e) => e.done)) { this.screens.fillResults(this.race); if (this.playback(this.race.order)) this.screens.reel(this.replay, (k) => this.replay.play(k)); else this.rec = null; this.offTrack(); }
-      }
+      // Alone there is no need to wait for the last bot.
+      if (net?.solo && !this.seated && (I.key('Enter') || this.enough)) net.send({ t: 'stop' }); this.enough = false;
     }
     this.fx.update(dt);
   }
@@ -279,7 +283,7 @@ class Game {
   sessionClock() {
     const R = this.race, me = R.playerEntry;
     if (this.gridUp) { this.screens.gridIn(R.hold - R.clock); if (R.clock > -1) { this.gridUp = false; this.screens.close(); this.hud.show(true); this.input.capture = true; this.rig.cut(); if (me.player) this.tip('Hold the brake. Go when the red lights go out.'); } }
-    if (R.opt.mode === 'qualify' && me.player && !me.released) { const left = Math.max(1, Math.ceil(me.release - R.clock)); this.hud.hint(`Qualifying: one flying lap, starting at speed in ${left}. The others are ghosts, so you cannot hit them.`); if (left <= 3 && left !== this.beeped) { this.beeped = left; this.sound.beep(520); } }
+    if (R.opt.mode === 'qualify' && me.player && !me.released) { const left = Math.max(1, Math.ceil(me.release - R.clock)); this.hud.hint(`Out lap. You take over in ${left}. The others are ghosts, so you cannot hit them.`); if (left <= 3 && left !== this.beeped) { this.beeped = left; this.sound.beep(520); } }
   }
 
   /** Watch the cars that are still racing. Left and right pick another one. */
@@ -290,7 +294,7 @@ class Game {
     if (step && pick.length) { const k = pick.indexOf(w); w = pick[k < 0 ? (step > 0 ? 0 : pick.length - 1) : (k + step + pick.length) % pick.length]; this.doneT = 0; } else if (w?.done || w?.gone) { if ((this.doneT = (this.doneT ?? 0) + dt) > 3) w = null; }
     if (!w) { w = run[0] ?? on[0] ?? R.playerEntry; this.doneT = 0; } if (w !== this.watched) { this.watched = w; this.rig.cut(); }
     const n = run.length, quali = R.opt.mode === 'qualify', me = R.playerEntry, got = !me.player ? 'You joined during a race. You are in the next one.' : quali ? `Your lap: ${fmt(me.total)}, P${me.pos} so far.` : `You finished P${me.pos}.`;
-    this.hud.watch(`<b>${quali ? '' : `P${w.pos} `}${esc(w.name)}</b><span>${got} ${n ? `Waiting for ${n === 1 ? esc(run[0].name) : `${n} cars`} to finish.` : 'Everyone is home.'}</span>${this.touch.on ? '' : `<span>${n > 1 ? '\u2190 \u2192 or A D for another car, ' : ''}${keyNames(I.map, 'view')} for another view</span>`}`, !this.net);
+    this.hud.watch(`<b>${quali ? '' : `P${w.pos} `}${esc(w.name)}</b><span>${got} ${n ? `Waiting for ${n === 1 ? esc(run[0].name) : `${n} cars`} to finish.` : 'Everyone is home.'}</span>${this.touch.on ? '' : `<span>${n > 1 ? '\u2190 \u2192 or A D for another car, ' : ''}${keyNames(I.map, 'view')} for another view</span>`}`, this.solo ? (quali ? 'Go to the race' : 'End the race') : '');
   }
 
   doShift(car, d) { if (car.shift(d)) this.sound.burst(d > 0 ? 900 : 600, 0.05, 0.16, 'bandpass'); }
@@ -301,7 +305,8 @@ class Game {
       if (e.type === 'hit') { if (e.other) this.rec?.hit(e.car, e.other, e.v); if (e.v > 2.2) this.fx.sparks(e.x, e.y - 0.1, e.z, e.v); if (live && me.player && (e.car === me.car || e.other === me.car)) { this.sound.impact(e.v); this.rig.shake = Math.min(3, this.rig.shake + e.v * 0.18); } continue; }
       if (!live) continue; const mine = e.entry === me && me.player, quali = this.race.opt.mode === 'qualify'; this.net?.report(e);
       if (e.type === 'go') { this.world.setLights(0); H.lights(0, false); H.hint(''); if (this.race.time < 1) { H.note('Go', 'good', 1300); this.sound.beep(980, 0.5); } }
-      else if (e.type === 'release' && mine) { H.hint(''); H.note('Your flying lap starts at the line', 'good', 3000); this.sound.beep(980, 0.5); this.rig.cut(); this.input.steer = 0; }
+      else if (e.type === 'release' && mine) { H.hint(''); H.note('Your car. The clock starts at the line', 'good', 2400); this.sound.beep(980, 0.5); this.input.steer = 0; }
+      else if (e.type === 'line' && mine && quali) H.note('Flying lap', 'good', 1800);
       else if (e.type === 'sector' && mine) { const i = e.i, all = Math.min(...this.race.entries.map((q) => q.bestSectors[i])); H.sector(i, e.t <= all + 1e-6 ? 'best' : e.t <= me.bestSectors[i] + 1e-6 ? 'good' : 'slow'); }
       else if (e.type === 'lap' && mine) this.lapDone(e);
       else if (e.type === 'limits' && mine) H.note(quali ? 'Track limits. Next time costs 2 seconds' : this.race.opt.mode === 'race' ? `Track limits: warning ${((e.n - 1) % 4) + 1} of 3` : 'Track limits: this lap won\u2019t count', 'warn');

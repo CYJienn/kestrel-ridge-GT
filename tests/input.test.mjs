@@ -29,14 +29,20 @@ test('holding a gamepad button counts once', () => {
 });
 
 test('keys can be changed, and a key never does two things', () => {
-  const keys = loadKeys(null); assert.deepEqual(keys.view, ['KeyQ']); assert.deepEqual(keys.mirror, ['ShiftLeft']);
+  const keys = loadKeys(null); assert.deepEqual([keys.up, keys.down, keys.view], [['KeyQ'], ['KeyE'], ['KeyF']]); assert.deepEqual(keys.mirror, ['ShiftLeft']);
   const all = Object.values(keys).flat(); assert.equal(new Set(all).size, all.length, 'defaults do not clash');
-  assert.equal(assign(keys, 'view', 0, 'KeyR'), 'reset'); assert.deepEqual([keys.view, keys.reset], [['KeyR'], ['KeyQ']], 'the two swap');
+  assert.equal(assign(keys, 'view', 0, 'KeyR'), 'reset'); assert.deepEqual([keys.view, keys.reset], [['KeyR'], ['KeyF']], 'the two swap');
   assert.equal(assign(keys, 'hand', 1, 'KeyX'), null); assert.deepEqual(keys.hand, ['Space', 'KeyX']);
   assert.equal(assign(keys, 'mirror', 1, 'KeyX'), 'hand'); assert.deepEqual([keys.hand, keys.mirror], [['Space'], ['ShiftLeft', 'KeyX']]);
   assign(keys, 'gas', 0, 'ArrowUp'); assert.deepEqual(keys.gas, ['ArrowUp', 'KeyW']); assert.equal(new Set(Object.values(keys).flat()).size, Object.values(keys).flat().length);
   const box = { v: null, getItem() { return this.v; }, setItem(k, v) { this.v = v; } }; saveKeys(keys, box); assert.deepEqual(loadKeys(box), keys);
-  box.v = JSON.stringify({ gas: ['F5', 'KeyW', 7], view: 'x' }); assert.deepEqual([loadKeys(box).gas, loadKeys(box).view], [['KeyW'], ['KeyQ']], 'nonsense is ignored');
+  box.v = JSON.stringify({ gas: ['F5', 'KeyW', 7], view: 'x' }); assert.deepEqual([loadKeys(box).gas, loadKeys(box).view], [['KeyW'], ['KeyF']], 'nonsense is ignored');
+});
+
+test('keys saved before the change get the new ones for shifting and the view', () => {
+  const load = (o) => loadKeys({ getItem: () => JSON.stringify(o) }), old = { gas: ['KeyW', 'ArrowUp'], hand: ['KeyB'], up: ['KeyE'], down: ['KeyF'], view: ['KeyG'] };
+  const k = load(old); assert.deepEqual([k.up, k.down, k.view, k.hand], [['KeyQ'], ['KeyE'], ['KeyF'], ['KeyB']], 'the rest stays');
+  assert.deepEqual(load({ ...old, hand: ['KeyQ'] }).view, ['KeyG'], 'a key the player uses for something else is not taken away'); assert.deepEqual(load({ ...old, v: 2 }).view, ['KeyG'], 'later choices count');
 });
 
 test('touch steering, pedals and held buttons drive the car', () => {

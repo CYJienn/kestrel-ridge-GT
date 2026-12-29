@@ -16,6 +16,8 @@ export function packCars(race, session) {
 export function applyCars(race, msg) {
   for (const s of msg.cars) {
     const e = race.entries[s.i]; if (!e?.remote || e.gone || msg.clock <= e.remote.heard) continue;
+    // Up to the start of qualifying every computer moves all cars by itself, in the same way.
+    if (race.opt.mode === 'qualify' && (!(s.flags & FLAG.released) || race.clock < e.release)) { e.remote.heard = msg.clock; continue; }
     if (s.flags & FLAG.released) e.released = true;
     e.remote.receive(s, msg.clock, race.clock);
     const age = Math.max(0, race.clock - msg.clock), T = race.track, p = {}; T.project(s.x, s.z, e.car.proj.i, p);
