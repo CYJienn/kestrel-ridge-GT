@@ -170,9 +170,20 @@ export class Race {
     return rel > P.laneFrom && rel < P.laneTo && car.proj.d < -T.pit.wallOffset + 0.5;
   }
 
+  /**
+   * Too little fuel for another lap after this one. Bots plan their stops before the start, but a player's car has no plan,
+   * and one that a bot drives after a dropout would stop on the track and keep the race from ending.
+   */
+  #lowFuel(e) {
+    const o = this.opt, perLap = 2.95 * o.wear; if (o.mode !== 'race' || e.lap >= o.laps) return false;
+    const toLine = e.lap > 0 ? 1 - e.car.proj.s / this.track.L : 1;
+    return e.car.fuel < (toLine + 1) * perLap + 0.5;
+  }
+
   #pit(e, dt) {
     const T = this.track, c = e.car, D = e.driver, lane = this.inPitLane(c);
     if (D && !e.done && e.stopLaps?.length && e.lap >= e.stopLaps[0] && !D.wantPit) { D.wantPit = true; e.stopLaps.shift(); }
+    if (D && !e.done && !D.wantPit && this.#lowFuel(e)) D.wantPit = true;
     c.speedCap = lane ? T.pit.speed : 0;
     if (lane && !e.wasLane && c.vf > T.pit.speed + 3 && !D && e.released) { e.penalty += 5; this.events.push({ type: 'penalty', entry: e, why: 'Pit lane speeding', add: 5 }); }
     e.wasLane = lane;
