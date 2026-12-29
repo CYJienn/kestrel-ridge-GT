@@ -1,14 +1,16 @@
 // What the browser and the server agree on. No browser or Cloudflare code in here, so both sides and the tests can use it.
 import { DEFAULT_CAR } from '../liveries.js';
 
-export const VERSION = 1;
-export const MAX_CARS = 16, MIN_CARS = 2, MAX_LAPS = 30, NAME_LEN = 14;
+export const VERSION = 2;
+export const MAX_CARS = 24, MIN_CARS = 2, MAX_LAPS = 30, NAME_LEN = 14;
+export const MIN_LIMIT = 3, MAX_LIMIT = 10; // minutes that the others have after the winner is home
 export const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', CODE_LEN = 6; // no 0/O or 1/I/L to mix up
 
 export const CHOICES = {
   level: ['rookie', 'amateur', 'pro', 'elite'], weather: ['dry', 'damp', 'wet', 'rain'], time: ['midday', 'golden', 'overcast'], wear: [1, 3, 6],
 };
-export const ROOM_DEFAULTS = { max: 8, laps: 3, level: 'amateur', weather: 'dry', time: 'midday', wear: 1 };
+/** `level` is what a new bot starts with. Each bot can then get its own. */
+export const ROOM_DEFAULTS = { max: 8, laps: 3, limit: MIN_LIMIT, level: 'amateur', weather: 'dry', time: 'midday', wear: 1 };
 
 /** Socket close codes after which trying again is pointless. */
 export const CLOSED = { 4001: 'You opened this room in another tab.', 4003: 'This room is full.', 4004: 'This room does not exist, or it has closed.', 4005: 'The host removed you from this room.', 4006: 'The game was updated. Reload the page to join.', 4008: 'You left the room.' };
@@ -17,7 +19,7 @@ const int = (v, lo, hi, or) => (Number.isFinite(+v) && v !== null && v !== '' ? 
 
 export function cleanSettings(raw, base = ROOM_DEFAULTS) {
   const r = raw && typeof raw === 'object' ? raw : {}, out = { ...base };
-  out.max = int(r.max, MIN_CARS, MAX_CARS, base.max); out.laps = int(r.laps, 1, MAX_LAPS, base.laps);
+  out.max = int(r.max, MIN_CARS, MAX_CARS, base.max); out.laps = int(r.laps, 1, MAX_LAPS, base.laps); out.limit = int(r.limit, MIN_LIMIT, MAX_LIMIT, base.limit);
   for (const k in CHOICES) if (CHOICES[k].includes(r[k])) out[k] = r[k];
   return out;
 }
@@ -31,6 +33,10 @@ export function cleanCar(raw, base = DEFAULT_CAR) {
   const r = raw && typeof raw === 'object' ? raw : {}, col = (k) => int(r[k], 0, 0xffffff, base[k]);
   return { a: col('a'), b: col('b'), c: col('c'), rim: col('rim'), st: int(r.st, 0, 3, base.st), fin: int(r.fin, 0, 2, base.fin), num: int(r.num, 1, 99, base.num) };
 }
+
+/** Bots are numbered, so they are easy to tell from people. */
+export const botName = (no, name) => `[Bot ${no}] ${name}`;
+export const botCode = (no) => `BO${no}`;
 
 /** Three letters for the timing tower. */
 export const shortName = (name) => ([...name.toUpperCase()].filter((c) => /[\p{L}\p{N}]/u.test(c)).slice(0, 3).join('') || 'DRV');

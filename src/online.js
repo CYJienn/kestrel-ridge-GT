@@ -1,12 +1,14 @@
 // A room as seen from this browser: follows the server from lobby to qualifying to race to results, and keeps the race in step.
 import { Connection } from './net/connection.js';
 import { packCars, applyCars } from './net/cars.js';
-import { readCars, shortName, CLOSED } from './net/protocol.js';
+import { readCars, shortName, botName, botCode, CLOSED } from './net/protocol.js';
 import { ROSTER } from './sim/race.js';
 import { botCar } from './liveries.js';
 import { seatToken } from './profile.js';
 
-const SEND_EVERY = 0.05, IDLE_EVERY = 0.25; // seconds between messages while racing, and while the cars stand still
+const IDLE_EVERY = 0.25; // seconds between messages while the cars stand still
+/** Seconds between messages while racing. Every message goes to every other player, so a full room sends a little less often. */
+const sendEvery = (people) => (people <= 8 ? 0.05 : people <= 16 ? 0.067 : 0.1);
 
 export async function createRoom(settings) {
   const r = await fetch('/api/rooms', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(settings) }).catch(() => null), d = await r?.json().catch(() => null);
@@ -31,6 +33,8 @@ export class Online {
   get seat() { return this.room?.seats.find((s) => s.id === this.id); }
   send(m) { return this.conn.send(m); }
   leave() { this.conn.close(); }
+  /** Seconds the cars still on the road have left, once the winner is home. */
+  get left() { return this.session?.endAt ? Math.max(0, (this.session.endAt - this.conn.now()) / 1000) : null; }
   /** Seconds since the session's zero, which every browser in the room shares. */
   clock() { return (this.conn.now() - this.session.base) / 1000; }
 
@@ -51,6 +55,9 @@ export class Online {
       case 'gone': { const e = E(m.i); if (e) { e.gone = true; this.game.retired(e); } break; }
       case 'results': this.last = m.results; this.#end(); this.game.sessionEnded(m.results); break;
       case 'note': this.game.say(m.text); break;
+      case 'votes': if (m.n === this.session?.n) this.game.votes(m); break;
+      case 'base': if (m.n === this.session?.n) this.session.base = m.base; break; // the wait on the grid was skipped
+      case 'end': if (m.n === this.session?.n) this.session.endAt = m.at; break;
     }
   }
 
@@ -59,10 +66,10 @@ export class Online {
 
   /** A new session: build the race with every car driven elsewhere, then the server says which ones are ours. */
   #begin(S) {
-    const st = S.settings, race = S.kind === 'race'; this.session = S; this.sent = -Infinity;
+    const st = S.settings, race = S.kind === 'race'; this.session = S; this.sent = -Infinity; this.every = sendEvery(S.entries.filter((e) => !e.bot).length);
     const grid = S.entries.map((e) => {
       const livery = e.bot ? botCar(e.rid) : e.car;
-      return { id: e.id, bot: e.bot, player: e.id === this.id, name: e.bot ? ROSTER[e.rid][0] : e.name, code: e.bot ? ROSTER[e.rid][1] : shortName(e.name), rosterId: e.rid, livery, num: livery.num, release: e.release ?? 0, gone: e.gone, away: true };
+      return { id: e.id, bot: e.bot, player: e.id === this.id, name: e.bot ? botName(e.no, ROSTER[e.rid][0]) : e.name, code: e.bot ? botCode(e.no) : shortName(e.name), rosterId: e.rid, level: e.level, livery, num: livery.num, release: e.release ?? 0, gone: e.gone, away: true };
     });
     this.race = this.game.sessionStarted(S, { mode: S.kind, laps: st.laps, level: st.level, wear: st.wear, seed: S.seed, goAt: race ? S.goAt : null, net: true, grid, clock: this.clock() });
     S.entries.forEach((q, i) => { const e = this.race.entries[i]; e.laps = q.laps.map((t) => ({ t, valid: true })); e.last = q.laps.at(-1) ?? 0; if (q.best) e.best = q.best; if (q.done) this.#home(e, q.time, q.pen ?? 0); });
@@ -70,6 +77,7 @@ export class Online {
 
   /** Back after a dropout in the same session: trade what each side missed. */
   #catchUp(S) {
+    this.session.base = S.base; this.session.endAt = S.endAt;
     S.entries.forEach((q, i) => {
       const e = this.race.entries[i]; if (q.gone) e.gone = true;
       if (q.done && !e.done) { this.#home(e, q.time, q.pen ?? 0); return; }
@@ -97,7 +105,7 @@ export class Online {
   update() {
     // The server took us for gone because nothing came from here for a while. We are drawing frames again, so say so.
     if (this.seat?.away && !document.hidden && performance.now() - (this.told ?? 0) > 2000) { this.told = performance.now(); this.send({ t: 'away', on: false }); }
-    const R = this.race, still = R.clock < R.goAt - 1; if (Math.abs(R.clock - this.sent) < (still ? IDLE_EVERY : SEND_EVERY)) return;
+    const R = this.race, still = R.clock < R.goAt - 1; if (Math.abs(R.clock - this.sent) < (still ? IDLE_EVERY : this.every)) return;
     const buf = packCars(R, this.session.n); if (buf) this.conn.sendCars(buf); if (this.conn.up) this.sent = R.clock;
   }
 

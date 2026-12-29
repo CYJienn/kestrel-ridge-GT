@@ -5,7 +5,7 @@ const PUFFS = 8, PIPES = [0.13, -0.13];
 
 /** Exhaust flames when unburnt fuel lights in the pipes: on gear changes and when lifting off at high revs. */
 export class Flames {
-  constructor(scene, noise, cars = 16) {
+  constructor(scene, noise, cars = 24) {
     const n = cars * 2, g = new THREE.InstancedBufferGeometry(), puff = new Float32Array(n * PUFFS); for (let i = 0; i < puff.length; i++) puff[i] = i % PUFFS === 0 ? -1 : ((i % PUFFS) - 1) / (PUFFS - 2);
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.setAttribute('aPuff', new THREE.InstancedBufferAttribute(puff, 1));
     this.base = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4, false, PUFFS).setUsage(THREE.DynamicDrawUsage); this.axis = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4, false, PUFFS).setUsage(THREE.DynamicDrawUsage);

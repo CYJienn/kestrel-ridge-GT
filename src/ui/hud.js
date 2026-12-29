@@ -1,6 +1,8 @@
 import { clamp } from '../sim/math.js';
 
 export const fmt = (t, d = 3) => { if (!Number.isFinite(t) || t <= 0) return '-:--.---'.slice(0, 5 + d); const k = 10 ** d, q = Math.round(t * k) / k, m = Math.floor(q / 60); return `${m}:${(q - m * 60).toFixed(d).padStart(3 + d, '0')}`; };
+/** Whole minutes and seconds. */
+export const clock = (s) => { const q = Math.ceil(s); return `${Math.floor(q / 60)}:${String(q % 60).padStart(2, '0')}`; };
 /** Names come from other people, so they never go into markup as they are. */
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const el = (id) => document.getElementById(id);
@@ -18,7 +20,10 @@ export class Hud {
       <div id="car" class="box"><div id="tires">${'<div></div>'.repeat(4)}</div><dl><dt>Fuel</dt><dd id="fuel"></dd><dt>Brakes</dt><dd id="brk"></dd><dt>Brake bias</dt><dd id="bias"></dd></dl></div>
       <div id="cluster" class="box"><div id="rpm">${'<i></i>'.repeat(15)}</div><div class="main"><div id="speed"><span id="kmh">0</span><small>km/h</small></div><div id="gear">N</div></div><div id="pedals"><div><i class="b"></i></div><div><i class="t"></i></div></div><div id="aids"><span id="a-abs">ABS</span><span id="a-tc">TC</span><span id="a-esc">Stability</span></div></div>
       <div id="hint" class="box" hidden></div>
-      <div id="watch" class="box" role="status" hidden></div>
+      <div id="timer" class="box" hidden></div>
+      <div id="mirror" hidden></div>
+      <div id="watch" class="box" hidden><button type="button" data-step="-1" aria-label="Previous car">\u25c0</button><div role="status"></div><button type="button" data-step="1" aria-label="Next car">\u25b6</button><button type="button" class="now">Show the results</button></div>
+      <div id="turn" class="box">Turn your phone sideways to drive</div>
       <div id="tags" aria-hidden="true"></div>`;
     this.rpm = [...el('rpm').children]; this.tires = [...el('tires').children]; this.sec = [...el('sectors').children]; this.lamps = [...el('lights').children]; this.ped = this.root.querySelectorAll('#pedals i'); this.rows = [];
     this.secState = ['', '', ''];
@@ -31,12 +36,16 @@ export class Hud {
   }
   hint(text) { el('hint').hidden = !text; if (text) el('hint').textContent = text; }
   /** While watching others: only the order, the map and a line that says who is on screen. */
-  watch(html) { const w = el('watch'); this.root.classList.toggle('watching', !!html); w.hidden = !html; if (html && w._h !== html) w.innerHTML = w._h = html; }
+  watch(html, results = false) { const w = el('watch'), t = w.children[1]; w.lastChild.hidden = !results; this.root.classList.toggle('watching', !!html); w.hidden = !html; if (html && t._h !== html) t.innerHTML = t._h = html; }
+  /** Time that is left for the cars still racing, in seconds, or null. */
+  timer(s) { const t = el('timer'), on = s != null; if (t.hidden === on) t.hidden = !on; if (on) { this.set('timer', `Race ends in ${clock(s)}`); t.classList.toggle('last', s < 30); } }
+  /** The frame around the rear view, in CSS pixels. */
+  mirror(r) { const m = el('mirror'); if (m.hidden === !!r) { m.hidden = !r; this.root.classList.toggle('rear', !!r); } const k = r && `${r.w}/${r.h}/${r.y}`; if (r && m._k !== k) { m._k = k; Object.assign(m.style, { width: `${r.w}px`, height: `${r.h}px`, bottom: `${r.y}px` }); this.root.style.setProperty('--rear', `${r.y + r.h}px`); } }
 
   /** Names above the cars of other players. `list` has { key, text, x, y, k } in screen pixels, `k` fading with distance. */
   tags(list) {
     const box = el('tags'); this.tagEls ??= new Map(); const seen = new Set();
-    for (const t of list) { let d = this.tagEls.get(t.key); if (!d) { d = document.createElement('span'); box.append(d); this.tagEls.set(t.key, d); } seen.add(t.key); if (d._t !== t.text) d.textContent = d._t = t.text; d.style.transform = `translate(${t.x.toFixed(1)}px, ${t.y.toFixed(1)}px) translate(-50%, -100%)`; d.style.opacity = t.k.toFixed(2); }
+    for (const t of list) { let d = this.tagEls.get(t.key); if (!d) { d = document.createElement('span'); box.append(d); this.tagEls.set(t.key, d); } seen.add(t.key); if (d._t !== t.text) { d.textContent = d._t = t.text; d.className = t.kind ?? ''; } d.style.transform = `translate(${t.x.toFixed(1)}px, ${t.y.toFixed(1)}px) translate(-50%, -100%)`; d.style.opacity = t.k.toFixed(2); }
     for (const [k, d] of this.tagEls) if (!seen.has(k)) { d.remove(); this.tagEls.delete(k); }
   }
   lights(n, show) { el('lights').hidden = !show; this.lamps.forEach((l, i) => l.classList.toggle('on', i < n)); }
@@ -67,7 +76,7 @@ export class Hud {
 
     const T = el('tower'); T.hidden = !isRace && !quali;
     if (isRace || quali) {
-      const list = race.order; let from = 0; const max = 12; if (list.length > max) from = clamp(e.pos - 7, 0, list.length - max);
+      const list = race.order; let from = 0; const max = document.body.classList.contains('touch') ? 6 : 12; if (list.length > max) from = clamp(e.pos - Math.ceil(max / 2) - 1, 0, list.length - max);
       list.slice(from, from + max).forEach((q, i) => {
         let r = this.rows[i]; if (!r) { const d = document.createElement('div'); d.innerHTML = '<b></b><span></span><i></i>'; T.append(d); r = this.rows[i] = { d, k: '' }; }
         const g = q.gone ? 'Out' : quali ? (q.done ? (q.pos === 1 ? fmt(q.total) : `+${q.gap.toFixed(3)}`) : q.released ? 'On lap' : 'Pits') : q.pit ? 'Pit' : q.done && q.pos > 1 && race.opt.net ? `+${q.gap.toFixed(1)} \u2691` : q.pos === 1 ? (q.done ? 'Finished' : `Lap ${Math.max(1, Math.min(q.lap, race.opt.laps))}`) : `+${q.gap.toFixed(1)}`, k = q.pos + q.code + g + q.player + q.bot;

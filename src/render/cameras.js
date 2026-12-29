@@ -7,7 +7,7 @@ const V = () => new THREE.Vector3();
 
 export class CameraRig {
   constructor(track) {
-    this.cam = new THREE.PerspectiveCamera(58, 1, 0.08, 9000); this.track = track; this.view = 'chase'; this.yaw = 0; this.pitch = 0; this.fov = 58; this.shake = 0; this.first = true; this.t = 0; this.gx = 0; this.gz = 0; this.gy = 0;
+    this.cam = new THREE.PerspectiveCamera(58, 1, 0.08, 9000); this.track = track; this.view = 'chase'; this.yaw = 0; this.pitch = 0; this.fov = 58; this.shake = 0; this.first = true; this.zoom = 1; this.t = 0; this.gx = 0; this.gz = 0; this.gy = 0;
     this.spots = [];
     for (let s = 40; s < track.L; s += 190) { const i = Math.floor(s / track.ds) % track.n, side = track.pitOn[i] ? 1 : track.lineK[i] > 0 ? -1 : 1, d = side * ((side > 0 ? track.barL[i] : track.barR[i]) + 1.2), p = track.worldAt(s, d); this.spots.push({ s, p: new THREE.Vector3(p.x, track.visualHeight(i, d, p.x, p.z) + 3.4 + ((s * 7) % 3), p.z) }); }
   }
@@ -44,7 +44,7 @@ export class CameraRig {
     } else if (view === 'tv') {
       if (this.first || !this.spot || this.track.linS(this.spot.s - car.proj.s) < -75 || this.track.linS(this.spot.s - car.proj.s) > 260) { let b = null, bd = 1e9; for (const q of this.spots) { const d = this.track.linS(q.s - car.proj.s - 70); if (Math.abs(d) < bd) { bd = Math.abs(d); b = q; } } this.spot = b; this.first = true; }
       c.position.copy(this.spot.p); const tgt = V().copy(pos).addScaledVector(V().set(car.vx, 0, car.vz), 0.1); tgt.y += 0.3; this.look = this.first || !this.look ? tgt : this.look.lerp(tgt, 1 - Math.exp(-dt * 12)); c.lookAt(this.look);
-      fov = clamp(760 / Math.max(12, c.position.distanceTo(pos)), 9, 52); if (this.first) this.fov = fov;
+      fov = clamp((760 * this.zoom) / Math.max(12, c.position.distanceTo(pos)), 6, 52); if (this.first) this.fov = fov;
     } else {
       const L = { cockpit: [0, 0.912, 0.45], hood: [0, 0.95, 1.5], bumper: [0, 0.42, 2.5] }[view], o = V().set(L[0], L[1] - S.cgH, L[2]);
       if (view === 'cockpit') { o.x += clamp(this.gx, -2.5, 2.5) * -0.011; o.z += clamp(this.gz, -2.5, 1.5) * -0.013; o.y += clamp(this.gy, -1.5, 1.5) * -0.008; }
@@ -53,6 +53,7 @@ export class CameraRig {
       const look = f.clone(); if (view === 'cockpit') { const a = clamp(car.steer * 0.55 + car.beta * 0.3, -0.22, 0.22); look.applyAxisAngle(up, a); look.addScaledVector(up, -0.06); } if (back) look.negate();
       c.lookAt(c.position.clone().add(look)); fov = view === 'cockpit' ? 62 + v * 0.05 : 66 + v * 0.1;
     }
+    if (c.aspect < 1) fov = Math.min(95, fov * 1.45); // a phone held upright
     this.wasBack = back; this.fov += (fov - this.fov) * k(view === 'tv' ? 4 : 6); const near = view === 'cockpit' ? 0.04 : 0.12;
     if (Math.abs(c.fov - this.fov) > 0.01 || c.near !== near) { c.fov = this.fov; c.near = near; c.updateProjectionMatrix(); }
     this.first = false;

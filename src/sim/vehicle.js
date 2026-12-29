@@ -55,7 +55,7 @@ export class Vehicle {
     this.speed = 0; this.vf = 0; this.vl = 0; this.gLat = 0; this.gLong = 0; this.gVert = 0; this.alignM = 0;
     this.proj = { i: 0, f: 0, s: 0, d: 0 };
     this.absActive = false; this.tcActive = false; this.escActive = false;
-    this.aUp = 0; this.aRot = [0, 0, 0]; this.shifted = 0; this.scrape = 0;
+    this.aUp = 0; this.aRot = [0, 0, 0]; this.shifted = 0; this.scrape = 0; this.push = 0;
     // Hub height at rest places the centre of mass at cgH.
     const M = spec.mass + 30, L = spec.a + spec.b;
     this.statF = (M * G * spec.b) / L / 2; this.statR = (M * G * spec.a) / L / 2;
@@ -96,6 +96,9 @@ export class Vehicle {
     const [x, y, z, w] = this.q, s = Math.sin(a / 2), c = Math.cos(a / 2);
     this.q[0] = c * x + s * z; this.q[1] = c * y + s * w; this.q[2] = c * z - s * x; this.q[3] = c * w - s * y;
   }
+
+  /** Show the car in a recorded position instead of simulating it. */
+  pose(x, y, z, q, vx, vy, vz) { this.x = x; this.y = y; this.z = z; for (let i = 0; i < 4; i++) this.q[i] = q[i]; this.vx = vx; this.vy = vy; this.vz = vz; this.wx = this.wy = this.wz = 0; this.gLat = this.gLong = this.gVert = 0; this.#matrix(); this.#derived(); this.track.project(x, z, this.proj.i, this.proj); }
 
   ratio(g) { return g === 0 ? 0 : g < 0 ? -this.spec.reverse * this.spec.final : this.spec.gears[g - 1] * this.spec.final; }
 
@@ -182,6 +185,9 @@ export class Vehicle {
       }
     }
     this.throttle += clamp(th - this.throttle, -14 * dt, 9 * dt);
+    // Off the track at low speed, wheelspin and drag would leave a car crawling. A push gets it moving again; it fades out well below racing speed.
+    let loose = 0, need = 0; for (const w of this.wheels) { const s = w.surf.type; if (s === SURF.GRAVEL) { loose++; need += 1.1; } else if (s === SURF.GRASS) { loose++; need += 1.25 * w.surf.grip; } }
+    this.push = loose > 2 && this.gear && c.brake < 0.3 ? need * clamp(c.throttle, 0, 1) * clamp(1 - Math.abs(this.vf) / 33, 0, 1) * (this.gear < 0 ? -0.6 : 1) : 0;
     const rpm = this.rpm;
     if (rpm > S.limiter) this.limiter = 0.035;
     this.limiter = Math.max(0, this.limiter - dt);
@@ -202,6 +208,8 @@ export class Vehicle {
     fx -= Ux * (dF + dR); fy -= Uy * (dF + dR); fz -= Uz * (dF + dR);
     const pm = dF * S.a - dR * S.b; // nose-down about +x (left axis)
     tx += Lx * pm; ty += Ly * pm; tz += Lz * pm;
+
+    if (this.push) { const F = M * this.push; fx += Fx * F; fy += Fy * F; fz += Fz * F; }
 
     const wbx = this.wx, wby = this.wy, wbz = this.wz;
     let align = 0;

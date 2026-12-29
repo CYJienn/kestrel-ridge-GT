@@ -90,10 +90,10 @@ const SHADE = /* glsl */ `
       float worn = smoothstep(-.1, .5, gH + .55 - .3 * N(p * .8).r); line *= .55 + .45 * worn; t = mix(t, vec3(.6), line); gRough = mix(gRough, .55, line); gBump *= 1. - .4 * line;
       // Start line and grid slots
       float se = s > uLen * .5 ? s - uLen : s;
-      if (abs(se) < 160.) {
+      if (abs(se) < 230.) {
         float ck = step(.5, fract(d / .8)) == step(.5, fract(se / .8)) ? 1. : 0.;
         t = mix(t, vec3(mix(.02, .7, ck)), band(se, -.8, .8, .02) * .92);
-        float r = -6.4 - se; if (r > 0. && r < 136.) {
+        float r = -6.4 - se; if (r > 0. && r < 204.) {
           float g = floor(r / 8.5), f = r - g * 8.5, side = mod(g, 2.) > .5 ? -2.9 : 2.9, x = abs(d - side);
           float m = max(band(f, 0., .13, .015) * step(x, 1.25), band(x, 1.17, 1.3, w) * step(f, 1.1));
           t = mix(t, vec3(.66), m * .88);

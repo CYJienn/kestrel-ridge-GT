@@ -6,12 +6,23 @@ import { GT_SPEC as S } from '../sim/vehicle.js';
 import { WATER, WATER_GLSL } from './water.js';
 import { DEFAULT_CAR, botCar } from '../liveries.js';
 
+// Ordered dither: holes in a fixed 4x4 pattern. Ghost cars use it instead of real transparency, so nothing has to be sorted.
+const HOLES = 'float holes(vec2 p){ p = floor(mod(p, 4.)); vec2 h = floor(p * .5), l = p - h * 2.; return ((2. * l.x + 3. * l.y - 4. * l.x * l.y) * 4. + 2. * h.x + 3. * h.y - 4. * h.x * h.y + .5) / 16.; }';
+/** Lets single instances of a material be drawn see-through, for cars that others drive through. */
+function ghostly(mat, key) {
+  const prev = mat.onBeforeCompile; mat.customProgramCacheKey = () => key;
+  mat.onBeforeCompile = (s, r) => {
+    prev?.call(mat, s, r); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float aGhost; varying float vGhost;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGhost = aGhost;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vGhost; ${HOLES}`).replace('void main() {', 'void main() {\nif (holes(gl_FragCoord.xy) < vGhost) discard;');
+  };
+  return mat;
+}
 const G = S.cgH, FONT = '"Barlow Condensed","Arial Narrow",Arial';
 const box = (w, h, d, x, y, z, rx = 0, ry = 0, rz = 0) => new THREE.BoxGeometry(w, h, d).rotateX(rx).rotateY(ry).rotateZ(rz).translate(x, y, z);
 const tube = (pts, r) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), 28, r, 12);
 
 const PAINT = /* glsl */ `
-  uniform vec3 uA, uB, uC; uniform mat4 uTurn; uniform float uStyle, uFin, uBrake, uHead, uCock, uRev, uDirt; uniform sampler2D uNum; uniform vec3 uSunW, uSunC, uSkyC;
+  uniform vec3 uA, uB, uC; uniform mat4 uTurn; uniform float uGhost, uStyle, uFin, uBrake, uHead, uCock, uRev, uDirt; uniform sampler2D uNum; uniform vec3 uSunW, uSunC, uSkyC;
   varying vec3 vL, vNL, vWP; varying vec4 vC, vP; ${WATER_GLSL}
   // Rain beads up on wax: rounded drops on level panels, stretched trails on steep ones.
   vec3 beads(vec3 p){
@@ -20,6 +31,7 @@ const PAINT = /* glsl */ `
     for (int i = 0; i < 2; i++) { vec2 k = q * (i == 0 ? 74. : 150.) * (up > .55 ? vec2(1.) : vec2(1., .55)), c = floor(k); vec3 h = fract(sin(vec3(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)), dot(c, vec2(113.5, 71.9)))) * 43758.5453); vec2 d = k - c - .3 - .4 * h.xy; float r = .12 + .2 * h.z, l = length(d); if (h.z > .36 && l < r) s += d / r * (.5 + .6 * l / r); }
     s *= keep * uRain; return up > .55 ? vec3(s.x, 0., s.y) : abs(vNL.x) > abs(vNL.z) ? vec3(0., s.y, s.x) : vec3(s, 0.);
   }
+  ${HOLES}
   float cRough = .3, cMetal = .0, cCoat = 1., cFlake = 0., cSpec = 1.; vec3 cGlow = vec3(0.);
   float bnd(float x, float a, float b){ float w = fwidth(x) * .8 + 1e-4; return smoothstep(a - w, a + w, x) * (1. - smoothstep(b - w, b + w, x)); }
   float rect(vec2 p, vec2 a, vec2 b){ return bnd(p.x, a.x, b.x) * bnd(p.y, a.y, b.y); }
@@ -119,13 +131,13 @@ export class CarFleet {
           gl_FragColor = vec4(min(c, vec3(5.)) * vK * (1. - vS * vS * .6), 1.); }` }));
     entries.forEach((e, i) => {
       const liv = e.livery ?? (e.player ? DEFAULT_CAR : botCar(e.rosterId ?? i));
-      const u = { uA: { value: new THREE.Color(liv.a) }, uB: { value: new THREE.Color(liv.b) }, uC: { value: new THREE.Color(liv.c) }, uStyle: { value: liv.st }, uFin: { value: liv.fin ?? 0 }, uTurn: { value: null }, uBrake: { value: 0 }, uHead: { value: 0 }, uCock: { value: 0 }, uRev: { value: 0 }, uDirt: { value: 0 }, uNum: { value: numberTexture(e.num, liv, i) } };
+      const u = { uA: { value: new THREE.Color(liv.a) }, uB: { value: new THREE.Color(liv.b) }, uC: { value: new THREE.Color(liv.c) }, uStyle: { value: liv.st }, uFin: { value: liv.fin ?? 0 }, uGhost: { value: 0 }, uTurn: { value: null }, uBrake: { value: 0 }, uHead: { value: 0 }, uCock: { value: 0 }, uRev: { value: 0 }, uDirt: { value: 0 }, uNum: { value: numberTexture(e.num, liv, i) } };
       const m = own(new THREE.MeshPhysicalMaterial({ color: 0xffffff, clearcoat: 1, clearcoatRoughness: 0.025, roughness: 0.4, metalness: 0.2, side: THREE.DoubleSide }));
       m.onBeforeCompile = (s) => {
         Object.assign(s.uniforms, WATER, u);
         s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aC, aP; varying vec3 vL, vNL, vWP; varying vec4 vC, vP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(position, 1.)).xyz; vL = position; vNL = normal; vC = aC; vP = aP;');
         s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${PAINT}`)
-          .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = paint(); if (!gl_FrontFacing && vP.x < 2.5 && vP.x > .5) { diffuseColor.rgb = vec3(.008); cRough = 1.; cCoat = 0.; cMetal = 0.; cFlake = 0.; cGlow = vec3(0.); }')
+          .replace('#include <color_fragment>', '#include <color_fragment>\nif (holes(gl_FragCoord.xy) < uGhost) discard; diffuseColor.rgb = paint(); if (!gl_FrontFacing && vP.x < 2.5 && vP.x > .5) { diffuseColor.rgb = vec3(.008); cRough = 1.; cCoat = 0.; cMetal = 0.; cFlake = 0.; cGlow = vec3(0.); }')
           .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = cRough;').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = cMetal;')
           // Flakes tilt the base coat's normal at random; the lacquer above stays smooth.
           .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -141,7 +153,7 @@ export class CarFleet {
           }
           outgoingLight = min((outgoingLight - totalEmissiveRadiance) * mix(vC.a, 1., uCock * .55), vec3(4.)) + totalEmissiveRadiance;\n#include <opaque_fragment>`);
       };
-      m.customProgramCacheKey = () => 'gt-paint-5';
+      m.customProgramCacheKey = () => 'gt-paint-6';
       const gl = own(new THREE.MeshPhysicalMaterial({ color: 0x04070a, roughness: 0.015, metalness: 0, transparent: true, opacity: 0.34, depthWrite: false, specularIntensity: 1, ior: 1.52 }));
       gl.onBeforeCompile = (s) => {
         s.uniforms.uNum = u.uNum; s.uniforms.uC = u.uC;
@@ -192,6 +204,8 @@ export class CarFleet {
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vF, vR;').replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a = vF * mix(.38, .8, smoothstep(.2, .05, vR)) * smoothstep(.262, .255, vR); diffuseColor.rgb *= .75 + .25 * sin(vR * 120.);');
     };
     this.blur = inst(blurGeo, bm); this.blur.receiveShadow = false; this.blur.renderOrder = 2;
+    const flags = () => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 1); a.setUsage(THREE.DynamicDrawUsage); return a; }; this.ghost = flags(); this.ghostNear = flags(); this.ghostFar = flags();
+    [[this.tire, 'tire'], [this.nut, 'nut'], [this.disc, 'disc'], [this.cal, 'cal'], [this.blur, 'blur'], [this.rim, 'rim', this.ghostNear], [this.rimFar, 'rim', this.ghostFar]].forEach(([m, key, a = this.ghost]) => { m.geometry.setAttribute('aGhost', a); ghostly(m.material, `gt-ghost-${key}`); });
     this.M = new THREE.Matrix4(); this.T = new THREE.Matrix4(); this.U = new THREE.Matrix4(); this.Q = new THREE.Quaternion(); this.E = new THREE.Euler(); this.V = new THREE.Vector3(); this.one = new THREE.Vector3(1, 1, 1); this.none = new THREE.Vector3(0, 0, 0);
     this.calFix = new THREE.Matrix4().makeRotationX(Math.PI - 2 * model.calAngle);
   }
@@ -211,8 +225,9 @@ export class CarFleet {
     }
   }
 
-  update(alpha, { cockpit = null, head = 0, cam = null } = {}) {
-    const a4 = new THREE.Quaternion(); let nr = 0, fr = 0;
+  /** `solid` is the car of whoever is watching. Other cars that cannot be touched are drawn as ghosts. */
+  update(alpha, { cockpit = null, head = 0, cam = null, solid = null } = {}) {
+    let ghosts = 0; const a4 = new THREE.Quaternion(); let nr = 0, fr = 0;
     this.cars.forEach((c, ci) => {
       const v = c.e.car, p = c.prev, jump = !p || Math.hypot(v.x - p.x, v.z - p.z) > 6, a = jump ? 1 : alpha;
       const P = jump ? { x: v.x, y: v.y, z: v.z, q: v.q, comp: v.wheels.map((w) => w.comp), spin: v.wheels.map((w) => w.spin) } : p;
@@ -221,7 +236,9 @@ export class CarFleet {
       c.root.position.copy(c.pos); c.root.quaternion.copy(c.quat); c.root.visible = !c.e.gone;
       const inside = cockpit === c.e, away = cam ? cam.distanceTo(c.pos) : 0, M = this.model;
       c.body.geometry = away < this.full ? M.near : away < 40 ? M.mid : M.far; c.glass.visible = !inside && away < 46; c.trace.visible = !inside && away < 34; c.cast.visible = away < 130; c.cast.geometry = away < this.full ? M.mid : M.far;
-      c.u.uBrake.value += ((v.ctl.brake > 0.04 ? 1 : 0) - c.u.uBrake.value) * 0.5; c.u.uHead.value = head; c.u.uCock.value = inside ? 1 : 0; c.u.uRev.value = v.gear < 0 ? 1 : 0; c.shadow.visible = v.R[4] > 0.8;
+      // Share of holes. A ghost right in front of the camera is not drawn at all, so it never blocks the view.
+      const ghost = v.out && c.e !== solid && !c.e.gone ? (away < 3.5 ? 1 : Math.max(0.45, 0.97 - (away - 3.5) * 0.03)) : 0; c.u.uGhost.value = ghost; if (ghost) { ghosts++; c.glass.visible = c.trace.visible = c.cast.visible = false; }
+      c.u.uBrake.value += ((v.ctl.brake > 0.04 ? 1 : 0) - c.u.uBrake.value) * 0.5; c.u.uHead.value = head; c.u.uCock.value = inside ? 1 : 0; c.u.uRev.value = v.gear < 0 ? 1 : 0; c.shadow.visible = v.R[4] > 0.8 && !ghost;
       this.M.compose(c.pos, c.quat, c.e.gone ? this.none : this.one); let gy = 0, gf = 0, gl = 0;
       for (let i = 0; i < 4; i++) {
         const w = v.wheels[i], k = ci * 4 + i, comp = P.comp[i] + (w.comp - P.comp[i]) * a, spin = P.spin[i] + (w.spin - P.spin[i]) * a;
@@ -233,6 +250,7 @@ export class CarFleet {
         this.blur.setMatrixAt(k, this.T); this.cal.setMatrixAt(k, w.left ? this.T : this.U.multiplyMatrices(this.T, this.calFix));
         const sp = this.U.makeRotationX(w.left ? spin : -spin).premultiply(this.T);
         for (const m of [this.tire, this.nut, this.disc]) m.setMatrixAt(k, sp);
+        this.ghost.array[k] = ghost; if (away < 24) this.ghostNear.array[nr] = ghost; else this.ghostFar.array[fr] = ghost;
         if (away < 24) { this.rim.setColorAt(nr, c.rim); this.rim.setMatrixAt(nr++, sp); } else { this.rimFar.setColorAt(fr, c.rim); this.rimFar.setMatrixAt(fr++, sp); }
         this.fade.array[k] = Math.min(1, Math.max(0, (Math.abs(w.omega) - 26) / 45)); this.heat.array[k] = Math.min(1, Math.max(0, (w.brakeT - 480) / 420));
       }
@@ -241,7 +259,7 @@ export class CarFleet {
     });
     this.rim.count = nr; this.rimFar.count = fr; this.rim.visible = nr > 0; this.rimFar.visible = fr > 0;
     for (const m of [this.tire, this.rim, this.rimFar, this.nut, this.disc, this.cal, this.blur]) m.instanceMatrix.needsUpdate = true;
-    this.rim.instanceColor.needsUpdate = this.rimFar.instanceColor.needsUpdate = true; this.fade.needsUpdate = this.heat.needsUpdate = true;
+    this.rim.instanceColor.needsUpdate = this.rimFar.instanceColor.needsUpdate = true; this.fade.needsUpdate = this.heat.needsUpdate = true; this.ghost.needsUpdate = this.ghostNear.needsUpdate = this.ghostFar.needsUpdate = true; this.tire.castShadow = !ghosts;
   }
 
   dispose() { this.group.removeFromParent(); this.group.traverse((o) => { if (o.isInstancedMesh) o.dispose(); }); this.owned.forEach((x) => x.dispose()); this.cars.forEach((c) => c.u.uNum.value.dispose()); }

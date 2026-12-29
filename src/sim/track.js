@@ -195,7 +195,7 @@ export class Track {
       this.gravR[i] *= 1 - smooth(0, 0.2, t);
     }
     this.barR = S(this.barR, 6);
-    this.pit = { ...P, boxes: Array.from({ length: 16 }, (_, i) => mod(P.laneTo - 45 - i * 26, this.L)), boxD: -(P.offset + 5.6) };
+    this.pit = { ...P, boxes: Array.from({ length: 24 }, (_, i) => mod(P.laneTo - 45 - i * 21, this.L)), boxD: -(P.offset + 5.6) };
     this.linS = lin;
   }
 

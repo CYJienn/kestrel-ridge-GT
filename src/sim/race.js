@@ -3,6 +3,7 @@ import { Vehicle } from './vehicle.js';
 import { Driver } from './ai.js';
 import { collideBarriers, collideCars } from './collision.js';
 import { Remote } from './remote.js';
+import { botCar } from '../liveries.js';
 
 export const DT = 1 / 120;
 
@@ -10,6 +11,7 @@ export const ROSTER = [
   ['A. Lindqvist', 'LIN'], ['T. Moreau', 'MOR'], ['K. Adeyemi', 'ADE'], ['R. Castellan', 'CAS'], ['J. Whitlock', 'WHI'],
   ['S. Nakagawa', 'NAK'], ['P. Oliveira', 'OLI'], ['M. Haddad', 'HAD'], ['D. Kowalczyk', 'KOW'], ['E. Rahimi', 'RAH'],
   ['L. Fontaine', 'FON'], ['V. Petrescu', 'PET'], ['N. Okonkwo', 'OKO'], ['B. Sørensen', 'SOR'], ['C. Vandermeer', 'VAN'],
+  ['H. Yamada', 'YAM'], ['F. Rossi', 'ROS'], ['G. Novak', 'NOV'], ['I. Lim', 'LIM'], ['O. Bergström', 'BER'], ['W. Tan', 'TAN'], ['Z. Farouk', 'FAR'], ['Q. Delacroix', 'DEL'], ['U. Mbeki', 'MBE'],
 ];
 export const LEVELS = { rookie: 0.86, amateur: 0.905, pro: 0.945, elite: 0.98 };
 
@@ -20,7 +22,7 @@ const RUN_UP = 260, RUN_SPEED = 45;
 
 /**
  * Owns every car, the clock, scoring, pit stops and penalties. No rendering in here.
- * With `parked`, the cars stand on the grid for show. Three modes: `race`, `practice` (one car) and `qualify` (one flying lap each, released one after the other).
+ * With `parked`, the cars stand on the grid for show. Three modes: `race`, `practice` (one car) and `qualify` (one flying lap each, all at the same time, driving through each other).
  * With `net`, some cars are driven on other computers. Those have `e.remote` set and are only predicted here.
  */
 export class Race {
@@ -34,13 +36,13 @@ export class Race {
     const fuelPerLap = 2.95 * o.wear, specs = o.grid ?? this.#soloGrid(R), count = specs.length;
     this.startFuel = o.fuel ?? clamp(race ? (o.laps + 1.2) * fuelPerLap : o.mode === 'qualify' ? 2.4 * fuelPerLap : 30, 8, 100);
     this.entries = specs.map((spec, g) => {
-      const car = new Vehicle(track), base = LEVELS[o.level] ?? LEVELS.pro, spread = race ? (0.5 - g / Math.max(1, count - 1)) * 0.022 : 0;
+      const car = new Vehicle(track), base = LEVELS[spec.level] ?? LEVELS[o.level] ?? LEVELS.pro, spread = race ? (0.5 - g / Math.max(1, count - 1)) * 0.022 : 0;
       const e = {
         car, player: false, bot: true, grid: g + 1, pos: g + 1, lap: 0, laps: [], best: Infinity, last: 0, lapT: 0, sector: 0, sectors: [0, 0, 0], bestSectors: [Infinity, Infinity, Infinity],
         progress: 0, prevS: 0, gate: 0, warnings: 0, penalty: 0, invalid: false, offT: 0, done: false, total: 0, stops: 0, pit: null, gap: 0,
         release: 0, released: o.mode !== 'qualify', gone: false, ghostT: 0, remote: null, driver: null, ...spec,
       };
-      car.entry = e; car.fuel = this.startFuel; car.useRate = o.wear; e.box = track.pit.boxes[g % 16];
+      car.entry = e; car.fuel = this.startFuel; car.useRate = o.wear; e.box = track.pit.boxes[g % track.pit.boxes.length];
       e.ai = { skill: Math.min(0.995, base + spread + (R() - 0.5) * 0.008), aggression: 0.3 + R() * 0.65, consistency: 0.62 + R() * 0.36, seed: o.seed * 50 + g };
       if (spec.away) this.release(e); else if (!o.parked && (!e.player || o.aiPlayer)) this.autopilot(e);
       if (race) car.place(track.L - 9 - g * 8.5, g % 2 ? -2.9 : 2.9);
@@ -69,7 +71,7 @@ export class Race {
     const order = Array.from({ length: ROSTER.length }, (_, i) => i).sort(() => R() - 0.5);
     return Array.from({ length: count }, (_, g) => {
       if (g === slot) return { player: true, bot: !!o.aiPlayer, name: 'You', code: 'YOU', num: 27 };
-      const id = order[g > slot ? g - 1 : g]; return { name: ROSTER[id][0], code: ROSTER[id][1], num: 3 + id * 6 + (id % 3), rosterId: id };
+      const id = order[g > slot ? g - 1 : g]; return { name: ROSTER[id][0], code: ROSTER[id][1], num: botCar(id).num, rosterId: id };
     });
   }
 
@@ -100,7 +102,8 @@ export class Race {
       if (this.cars.every((o) => o === car || Math.abs(T.linS(o.proj.s - at)) > 9)) break;
       at -= 10;
     }
-    car.place((at + T.L) % T.L, inLane ? T.pitD[car.proj.i] : T.sample(T.lineN, at), 0, 0);
+    // Rolling, so going off costs time but not the whole race.
+    car.place((at + T.L) % T.L, inLane ? T.pitD[car.proj.i] : T.sample(T.lineN, at), 0, inLane || !this.running ? 0 : 14);
     if (this.opt.net && car.entry) car.entry.ghostT = 2.5; // others may be closer than this screen shows
     this.events.push({ type: 'reset', car });
   }
@@ -113,7 +116,8 @@ export class Race {
   }
 
   #release(e) {
-    const T = this.track; e.released = true; e.car.place(T.L - RUN_UP, T.sample(T.lineN, T.L - RUN_UP), 0, RUN_SPEED); e.prevS = e.car.proj.s; e.progress = -RUN_UP;
+    // Everyone has the same distance to the line, spread over the width of the road.
+    const T = this.track; e.released = true; e.car.place(T.L - RUN_UP, (((e.grid - 1) % 5) - 2) * 2.4, 0, RUN_SPEED); e.prevS = e.car.proj.s; e.progress = -RUN_UP;
     this.events.push({ type: 'release', entry: e });
   }
 
