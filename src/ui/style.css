@@ -64,7 +64,7 @@ button { cursor: pointer; border: 0; background: none; }
 
 /* --- Screens --------------------------------------------------------- */
 #screens > section { position: fixed; inset: 0; display: grid; align-items: stretch; overflow: auto; z-index: 5; }
-.side { width: min(35rem, 100%); min-height: 100%; padding: clamp(1.2rem, 4vh, 3rem) clamp(1.1rem, 3vw, 2.8rem); background: rgba(13, 16, 19, .9); display: flex; flex-direction: column; gap: clamp(.5rem, 1.45vh, 1.1rem); }
+.side { width: min(35rem, 100%); height: max-content; min-height: 100%; padding: clamp(1.2rem, 4vh, 3rem) clamp(1.1rem, 3vw, 2.8rem); background: rgba(13, 16, 19, .9); display: flex; flex-direction: column; gap: clamp(.5rem, 1.45vh, 1.1rem); }
 .side h1 { font: italic 800 clamp(2.6rem, 8.4vh, 4.7rem)/.84 'Barlow Condensed', Arial; } .side h1 em { color: var(--hot); }
 .side h2 { font: italic 800 2.6rem/1 'Barlow Condensed', Arial; }
 .side p { color: var(--dim); font-size: 1.12rem; max-width: 30rem; }
@@ -123,7 +123,7 @@ select { font: inherit; font-size: 1.02rem; font-weight: 600; color: var(--text)
 .strip small, .strip b, .strip span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .strip small { color: var(--dim); font-size: 1rem; } .strip b { font: italic 800 1.65rem/1.1 'Barlow Condensed', Arial; } .strip span { font-size: 1.15rem; }
 .strip > i { position: absolute; left: 0; right: 0; bottom: 0; height: .25rem; background: var(--hot); transform: scaleX(0); transform-origin: 0 50%; }
 .results tr[tabindex] { cursor: pointer; } .results tr[tabindex]:hover td { background: rgba(255, 255, 255, .1); } .results tr.me[tabindex]:hover td { background: #ff8740; } .results tr.shown td:first-child { box-shadow: inset .25rem 0 var(--text); }
-@media (max-width: 43.75rem) { .results:has(.reel) .side { position: relative; z-index: 1; margin-top: 42vh; min-height: 58vh; } .reel { left: 0; bottom: 58vh; padding: .5rem; } .strip { padding: .3rem .4rem .5rem; } }
+@media (max-width: 43.75rem) and (min-height: 32.01rem) { .results:has(.reel) .side { position: relative; z-index: 1; margin-top: 42vh; min-height: 58vh; } .reel { left: 0; bottom: 58vh; padding: .5rem; } .strip { padding: .3rem .4rem .5rem; } }
 @media (max-height: 32rem) and (min-width: 40rem) { .results .side { width: min(35rem, 56vw); } .reel { left: min(35rem, 56vw); padding: .6rem; } .strip { gap: .4rem; padding: .3rem .4rem .5rem; } .strip button { padding: .6rem .7rem; } .strip b { font-size: 1.3rem; } .strip span { white-space: normal; font-size: 1rem; line-height: 1.1; } .results table { font-size: 1rem; } }
 
 /* --- Phones and tablets ------------------------------------------------------ */

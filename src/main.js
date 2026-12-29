@@ -50,7 +50,7 @@ const GRADE = {
 };
 
 class Game {
-  constructor() { this.s = loadSettings(); this.profile = loadProfile(); this.env = { weather: this.s.weather, time: this.s.time }; this.net = null; this.state = 'menu'; this.view = 'chase'; this.tvView = 'tv'; this.acc = 0; this.fps = 60; this.debug = false; this.scale = 1; this.slow = 0; this.t = 0; }
+  constructor() { this.s = loadSettings(); this.profile = loadProfile(); this.env = { weather: this.s.weather, time: this.s.time }; this.net = null; this.state = 'menu'; this.view = this.outside = 'chase'; this.tvView = 'tv'; this.acc = 0; this.fps = 60; this.debug = false; this.scale = 1; this.slow = 0; this.t = 0; }
 
   async init() {
     const say = async (t) => { document.getElementById('load-text').textContent = t; await new Promise((r) => setTimeout(r, 16)); };
@@ -113,7 +113,7 @@ class Game {
     this.race.goAt = this.race.hold = 0; this.focus = this.race.entries[0]; if (!keep) this.screens.home();
   }
   /** Out of the car and into the menus. */
-  offTrack() { this.state = 'menu'; this.overlay = false; this.hud?.show(false); this.hud?.watch(null); this.hud?.tags([]); document.getElementById('debug').hidden = true; this.world.setLights(0); this.input.capture = false; }
+  offTrack() { this.state = 'menu'; this.fast = false; this.overlay = false; this.hud?.show(false); this.hud?.watch(null); this.hud?.tags([]); document.getElementById('debug').hidden = true; this.world.setLights(0); this.input.capture = false; }
 
   /** Cars parked on the grid behind a menu: just yours, or everyone in the room. */
   park(seats) {
@@ -173,11 +173,13 @@ class Game {
     const N = this.net, link = inviteLink(N.code); this.results = null;
     this.screens.lobby(N, this.profile, {
       copy: async (b) => { try { await navigator.clipboard.writeText(link); b.textContent = 'Copied'; } catch { document.getElementById('link').select(); b.textContent = document.execCommand('copy') ? 'Copied' : 'Press Ctrl+C'; } setTimeout(() => { b.textContent = 'Copy link'; }, 1800); },
-      bot: () => N.send({ t: 'bot', n: 1 }), fill: () => N.send({ t: 'bot', n: MAX_CARS }), level: (id, level) => N.send({ t: 'level', id, level }), kick: (id) => N.send({ t: 'kick', id }), set: (settings) => N.send({ t: 'set', settings }),
+      bot: () => N.send({ t: 'bot', n: 1 }), fill: () => N.send({ t: 'bot', n: MAX_CARS }), level: (id, level) => N.send({ t: 'level', id, level }), kick: (id) => N.send({ t: 'kick', id }), set: (settings) => { if (N.solo && settings.max) this.soloCars(settings.max); else N.send({ t: 'set', settings }); },
       garage: () => this.garage(() => { this.screens.close(); this.roomChanged(); }), controls: () => this.screens.controls(() => { this.screens.close(); this.roomChanged(); }), start: () => N.send({ t: 'start' }), practice: () => { this.net = null; N.leave(); this.practice(); }, mode: (m) => { this.s.mode = m; saveSettings(this.s); this.lobby(); }, ready: () => N.send({ t: 'ready', on: !N.seat?.ready }), leave: () => this.leaveRoom(),
     }, link);
   }
-  say(text) { if (this.screens.open === 'Room') this.screens.lobbyNote(text); }
+  /** Alone, the number of cars is what you choose: bots come and go to match. */
+  soloCars(max) { const N = this.net, bots = N.room.seats.filter((q) => q.bot); for (const q of bots.slice(max - 1).reverse()) N.send({ t: 'kick', id: q.id }); N.send({ t: 'set', settings: { max } }); N.send({ t: 'bot', n: MAX_CARS }); }
+  say(text) { if (!this.net?.live) this.screens.lobbyNote(text); }
 
   sessionStarted(S, opt) {
     this.setEnv(S.settings); this.parked = null; this.results = null; this.screens.close(); this.sound.start(); this.setRace(opt); this.drive(); this.litN = null;
@@ -188,7 +190,7 @@ class Game {
   votes(m) { if (this.gridUp) this.screens.gridVotes(m, this.net.id, this.net.host); }
   /** The server gave us the wheel: at the start, or after our car was driven for us while we were gone. */
   inControl() { this.applyAids(); this.input.steer = this.input.thr = this.input.brk = 0; this.rig.cut(); if (this.race.running && this.race.playerEntry.lap > 0) this.hud.note('You are back in the car', 'good'); }
-  finished(e) { if (e.player) this.finishT = 0; if (!e.bot && this.race.opt.mode === 'race') { this.race.order.sort((a, b) => b.done - a.done || (a.done ? a.total - b.total : 0)); this.hud.note(`${e.name} finished P${this.race.order.indexOf(e) + 1}`); } }
+  finished(e) { if (e.player) this.finishT = 0; if (!e.bot && this.race.opt.mode === 'race') { this.race.rank(); this.hud.note(`${e.name} finished P${e.pos}`); } }
   retired(e) { this.hud.note(`${e.name} left the race`, 'warn'); }
   sessionEnded(results) {
     this.screens.close(); this.parked = null; if (!this.net.room) return;
@@ -206,7 +208,7 @@ class Game {
   /** Alone on the track, for as long as you like. */
   practice() { const s = this.s; this.sound.start(); this.setEnv(s); this.screens.close(); this.setRace({ mode: 'practice', wear: s.wear, seed: (Math.random() * 1e6) | 0 }); this.applyAids(); this.drive(); }
   drive() {
-    this.state = 'drive'; this.overlay = false; this.gridUp = false; this.hud.show(true); this.hud.watch(null); this.hud.hint(''); this.hud.rows.length = 0; document.getElementById('tower').replaceChildren(); this.hud.secState = ['', '', '']; this.hud.sec.forEach((q) => (q.className = '')); this.tvView = 'tv'; this.input.capture = true; this.input.steer = 0; this.input.pressed.clear();
+    this.state = 'drive'; this.overlay = false; this.gridUp = false; this.fast = false; this.hud.show(true); this.hud.lights(0, false); this.litN = null; this.hud.watch(null); this.hud.hint(''); this.hud.rows.length = 0; document.getElementById('tower').replaceChildren(); this.hud.secState = ['', '', '']; this.hud.sec.forEach((q) => (q.className = '')); this.tvView = 'tv'; this.input.capture = true; this.input.steer = 0; this.input.pressed.clear();
     this.tele = { cur: [], last: null, best: null, laps: [] }; this.ref = null; try { this.ref = loadBest(this.env.weather); } catch { /* private mode */ }
     this.finishT = 0; document.getElementById('view').focus({ preventScroll: true });
   }
@@ -240,13 +242,14 @@ class Game {
     this.touch.update(drive && !this.overlay && !this.gridUp, this.seated && this.race.playerEntry.player, this.s.auto); if (this.tipT > 0 && (this.tipT -= dt) <= 0) this.hud.hint('');
     if (I.key('Escape') || I.hit('pause')) { if (drive && this.overlay) document.querySelector('#screens .go')?.click(); else if (drive) this.pause(); else if (this.state === 'paused') this.resume(); }
     if (this.state === 'paused') return;
-    if (this.solo) this.net.conn.advance(Math.min(dt, DT * 10)); // a slow computer slows the race down instead of skipping parts of it
+    if (this.solo) this.net.conn.advance(this.fast ? 0.4 : Math.min(dt, DT * 10)); // a slow computer slows the race down instead of skipping parts of it
     if (this.replay) { const k = this.replay.k; this.fleet.snapshot(); if (this.screens.open === 'Results') { if (I.key('ArrowLeft')) this.replay.play(k - 1); if (I.key('ArrowRight')) this.replay.play(k + 1); } this.replay.update(dt); this.acc = DT; this.screens.reelTick(this.replay); this.fx.update(dt); return; }
     const me = this.race.playerEntry, car = me.car, net = this.net?.live ? this.net : null, hands = drive && me.player && !me.driver && !me.remote;
     if (net) this.sessionClock();
     if (drive && this.seated) {
-      if (I.hit('view')) { this.view = this.view === 'cockpit' ? 'chase' : 'cockpit'; this.rig.cut(); }
-      if (I.hit('cams')) { this.view = VIEWS[(VIEWS.indexOf(this.view) + 1) % VIEWS.length]; this.rig.cut(); }
+      // Out of the driver's seat, go back to the outside camera that was picked last.
+      if (I.hit('view')) { this.view = this.view === 'cockpit' ? this.outside : 'cockpit'; this.rig.cut(); }
+      if (I.hit('cams')) { this.view = VIEWS[(VIEWS.indexOf(this.view) + 1) % VIEWS.length]; if (this.view !== 'cockpit') this.outside = this.view; this.rig.cut(); }
       if (I.hit('reset') && hands && this.race.running && me.released) { this.race.recover(car); me.invalid = true; this.rig.cut(); I.steer = 0; this.tip(''); this.offFor = 0; }
       if (I.hit('debug') || I.key('F3')) { this.debug = !this.debug; document.getElementById('debug').hidden = !this.debug; }
       if (I.hit('biasF', 'biasR')) car.brakeBias = clamp(car.brakeBias + (I.hit('biasF') ? 0.005 : -0.005), 0.48, 0.68);
@@ -265,8 +268,8 @@ class Game {
     if (drive) {
       const w = car.wheels; if (hands) I.rumble(car.absActive ? 0.25 : 0, Math.max(0, ...w.map((q) => (q.surf.type === 1 ? 0.55 : q.surf.type === 2 || q.surf.type === 3 ? 0.35 : 0))) * clamp(car.speed / 20, 0, 1));
       if (me.done) this.finishT += dt; if (!this.seated) this.follow(dt); this.hud.timer(net ? net.left : null);
-      // Alone there is no need to wait for the last bot.
-      if (net?.solo && !this.seated && (I.key('Enter') || this.enough)) net.send({ t: 'stop' }); this.enough = false;
+      // Alone there is no need to wait for the last bot: let the rest of the session go by quickly.
+      if (net?.solo && !this.seated && (I.key('Enter') || this.enough)) this.fast = true; this.enough = false;
     }
     this.fx.update(dt);
   }
@@ -294,7 +297,7 @@ class Game {
     if (step && pick.length) { const k = pick.indexOf(w); w = pick[k < 0 ? (step > 0 ? 0 : pick.length - 1) : (k + step + pick.length) % pick.length]; this.doneT = 0; } else if (w?.done || w?.gone) { if ((this.doneT = (this.doneT ?? 0) + dt) > 3) w = null; }
     if (!w) { w = run[0] ?? on[0] ?? R.playerEntry; this.doneT = 0; } if (w !== this.watched) { this.watched = w; this.rig.cut(); }
     const n = run.length, quali = R.opt.mode === 'qualify', me = R.playerEntry, got = !me.player ? 'You joined during a race. You are in the next one.' : quali ? `Your lap: ${fmt(me.total)}, P${me.pos} so far.` : `You finished P${me.pos}.`;
-    this.hud.watch(`<b>${quali ? '' : `P${w.pos} `}${esc(w.name)}</b><span>${got} ${n ? `Waiting for ${n === 1 ? esc(run[0].name) : `${n} cars`} to finish.` : 'Everyone is home.'}</span>${this.touch.on ? '' : `<span>${n > 1 ? '\u2190 \u2192 or A D for another car, ' : ''}${keyNames(I.map, 'view')} for another view</span>`}`, this.solo ? (quali ? 'Go to the race' : 'End the race') : '');
+    this.hud.watch(`<b>${quali ? '' : `P${w.pos} `}${esc(w.name)}</b><span>${got} ${n ? `Waiting for ${n === 1 ? esc(run[0].name) : `${n} cars`} to finish.` : 'Everyone is home.'}</span>${this.touch.on ? '' : `<span>${n > 1 ? '\u2190 \u2192 or A D for another car, ' : ''}${keyNames(I.map, 'view')} for another view</span>`}`, this.solo ? (this.fast ? 'Skipping ahead\u2026' : quali ? 'Skip to the grid' : 'Skip to the results') : '');
   }
 
   doShift(car, d) { if (car.shift(d)) this.sound.burst(d > 0 ? 900 : 600, 0.05, 0.16, 'bandpass'); }

@@ -181,7 +181,7 @@ export class Race {
       }
     }
     for (const e of this.entries) if (!e.gone) { this.#score(e, dt); if (e.mark) this.#mark(e); }
-    this.#rank();
+    this.rank();
   }
 
   #draft(car) {
@@ -322,7 +322,7 @@ export class Race {
    * now. So it can only grow down the order, and at the flag it is the gap in the result. Once someone is home, everyone
    * is placed by the time they will have at this rate, penalties included.
    */
-  #rank() {
+  rank() {
     const E = this.order, race = this.opt.mode === 'race' && !this.opt.parked, first = (a, b) => (a.gone !== b.gone ? a.gone - b.gone : a.released !== b.released ? b.released - a.released : 0);
     let ref = null; if (race) for (const e of E) if (e.done && !e.gone && (!ref || e.total - e.penalty < ref.total - ref.penalty)) ref = e;
     if (ref) for (const e of E) e.behind = e.done ? e.total - ref.total : this.time - this.#when(ref, Math.min(e.progress, this.opt.laps * this.track.L)) + e.penalty - ref.penalty;

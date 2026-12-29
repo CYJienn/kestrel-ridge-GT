@@ -79,7 +79,7 @@ export class Hud {
       const list = race.order; let from = 0; const max = document.body.classList.contains('touch') ? 6 : 12; if (list.length > max) from = clamp(e.pos - Math.ceil(max / 2) - 1, 0, list.length - max);
       list.slice(from, from + max).forEach((q, i) => {
         let r = this.rows[i]; if (!r) { const d = document.createElement('div'); d.innerHTML = '<b></b><span></span><i></i>'; T.append(d); r = this.rows[i] = { d, k: '' }; }
-        const g = q.gone ? 'Out' : quali ? (q.done ? (q.pos === 1 ? fmt(q.total) : `+${q.gap.toFixed(3)}`) : q.lap > 0 ? 'On lap' : 'Out lap') : q.pit ? 'Pit' : q.done && q.pos > 1 && race.opt.net ? `+${q.gap.toFixed(1)} \u2691` : q.pos === 1 ? (q.done ? 'Finished' : `Lap ${Math.max(1, Math.min(q.lap, race.opt.laps))}`) : `+${q.gap.toFixed(1)}`, k = q.pos + q.code + g + q.player + q.bot;
+        const g = q.gone ? 'Out' : quali ? (q.done ? (q.pos === 1 ? fmt(q.total) : `+${q.gap.toFixed(3)}`) : q.lap > 0 ? 'On lap' : 'Out lap') : q.pos === 1 ? (q.done ? 'Finished' : `Lap ${Math.max(1, Math.min(q.lap, race.opt.laps))}`) : q.pit ? 'Pit' : Number.isFinite(q.gap) ? `+${q.gap.toFixed(1)}${q.done ? ' \u2691' : ''}` : '', k = q.pos + q.code + g + q.player + q.bot;
         if (r.k !== k) { r.k = k; const [a, b, x] = r.d.children; a.textContent = q.pos; b.textContent = q.code; x.textContent = g; r.d.className = 'row' + (q.player ? ' me' : q.bot ? '' : ' human'); }
       });
       while (this.rows.length > Math.min(max, list.length)) this.rows.pop().d.remove();
