@@ -7,6 +7,7 @@ globalThis.localStorage = { getItem: () => null, setItem() {} };
 Object.defineProperty(globalThis, 'navigator', { value: { getGamepads: () => pads }, configurable: true });
 const { Input } = await import('../src/input.js');
 const { stick } = await import('../src/ui/touch.js');
+const { loadSettings } = await import('../src/ui/screens.js');
 const { loadKeys, saveKeys, assign } = await import('../src/keys.js');
 
 const pad = (...down) => ({ index: 0, id: 'pad', mapping: 'standard', axes: [0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down.includes(i), value: down.includes(i) ? 1 : 0 })) });
@@ -56,4 +57,10 @@ test('touch steering, pedals and held buttons drive the car', () => {
 test('the joystick steers gently near its middle and fully near its edge', () => {
   assert.equal(stick(0), 0); assert.ok(Math.abs(stick(0.04)) === 0, 'a resting thumb does nothing'); assert.equal(stick(1), 1); assert.equal(stick(-1), -1); assert.equal(stick(0.86), 1, 'full lock before the very edge');
   let last = 0; for (let x = 0.05; x <= 1; x += 0.05) { const s = stick(x); assert.ok(s >= last && s <= 1, String(x)); assert.ok(Math.abs(s + stick(-x)) < 1e-12, 'the same both ways'); last = s; } assert.ok(stick(0.4) < 0.4, 'gentle in the middle');
+});
+
+test('phones steer with two buttons unless a joystick is chosen', () => {
+  const real = globalThis.localStorage, saved = (o) => { globalThis.localStorage = { getItem: () => (o ? JSON.stringify(o) : null), setItem() {} }; return loadSettings().steer; };
+  assert.equal(saved(null), 'buttons'); assert.equal(saved({ v: 2, steer: 'slide' }), 'buttons', 'the default of earlier versions'); assert.equal(saved({ v: 2, steer: 'fixed' }), 'fixed'); assert.equal(saved({ v: 2, steer: 'moving' }), 'moving'); globalThis.localStorage = real;
+  assert.equal(stick(NaN), 0, 'never a steering angle that is not a number');
 });
