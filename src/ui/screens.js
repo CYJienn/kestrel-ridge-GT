@@ -49,7 +49,7 @@ export class Screens {
     addEventListener('keydown', key, true); addEventListener('pointerdown', away, true);
     this.unlisten = () => { removeEventListener('keydown', key, true); removeEventListener('pointerdown', away, true); b.classList.remove('wait'); b.textContent = was; this.unlisten = null; };
   }
-  credit() { return `<p class="credit">Car based on <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener">Car Concept</a> by Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, modified. Midday sky from <a href="https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky" target="_blank" rel="noopener">Poly Haven</a>, CC0.</p>`; }
+  credit() { return `<p class="credit">Car based on <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener">Car Concept</a> by Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, modified. Midday sky from <a href="https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky" target="_blank" rel="noopener">Poly Haven</a>, CC0. <a href="/licenses.txt" target="_blank" rel="noopener">Licenses</a>.</p>`; }
 
   wheel(r) {
     const b = r.querySelector('#wheel'), m = r.querySelector('#wheel-msg'); let run = false;

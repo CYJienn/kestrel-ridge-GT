@@ -96,7 +96,7 @@ To pit, take the lane on the right before the main straight and stop in your box
 - Your car is simulated in your own browser, so steering never waits for the network. Its state goes to the others 20 times a second through the room server, or 10 to 15 times a second with more than 8 players.
 - Every browser simulates every car. For a distant car it uses the last controls it heard of, then compares with where the car really was at that moment and works off the difference. In the tests, with 120 ms of delay, cars driven by bots are shown within about 25 cm of where they are, 95% of the time.
 - Bots are simulated by the host's browser. If the host drops out, another player's browser takes them over mid-corner.
-- The server (`server/`) keeps the clock, the seats, the grid and the results. It passes car states on without simulating them, which keeps it cheap. It trusts each browser with its own lap times, so this is for racing with friends, not for prize money.
+- The server (`server/`) keeps the clock, the seats, the grid and the results. It passes car states on without simulating them, which keeps it cheap. It drops car states that no real car could have, and limits how fast a browser can send messages and how many rooms one network can make. It trusts each browser with its own lap times, so this is for racing with friends, not for prize money.
 
 ## How it is drawn
 
@@ -121,9 +121,9 @@ To pit, take the lane on the right before the main straight and stop in your box
 
 ## Credits
 
-- **Car body**: "[Car Concept](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept)" by Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It is modified here: rescaled and reshaped at the tail, given a race kit (wing, splitter, skirts, diffuser, driver), and repainted in invented team colors. Keep this credit if you share the game. The model file also contains Khronos logos, which that license does not cover; the game does not display them.
+- **Car body**: "[Car Concept](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept)" by Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The file in `public/car/` is the unmodified original. The game changes the car when it loads: it is rescaled and reshaped at the tail, given a race kit (wing, splitter, skirts, diffuser, driver), and repainted in invented team colors. Keep this credit if you share the game. The file also contains the Khronos and 3D Commerce logos, trademarks of the Khronos Group that the license does not cover; the game does not display them.
 - **Midday sky**: "[Kloofendal 48d Partly Cloudy (Pure Sky)](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky)" from Poly Haven, CC0.
 - **Typeface**: Barlow Condensed, SIL Open Font License.
-- **3D engine**: [Three.js](https://threejs.org), MIT.
+- **3D engine**: [Three.js](https://threejs.org), MIT. The full texts for the typeface and the engine are in `public/licenses.txt`.
 
 Team, sponsor and circuit names are made up.

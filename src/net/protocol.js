@@ -15,7 +15,7 @@ export const ROOM_DEFAULTS = { max: 8, laps: 3, limit: MIN_LIMIT, level: 'amateu
 /** Socket close codes after which trying again is pointless. */
 export const CLOSED = { 4001: 'You opened this room in another tab.', 4003: 'This room is full.', 4004: 'This room does not exist, or it has closed.', 4005: 'The host removed you from this room.', 4006: 'The game was updated. Reload the page to join.', 4008: 'You left the room.' };
 
-const int = (v, lo, hi, or) => (Number.isFinite(+v) && v !== null && v !== '' ? Math.min(hi, Math.max(lo, Math.round(+v))) : or);
+const int = (v, lo, hi, or) => ((typeof v === 'number' || typeof v === 'string') && v !== '' && Number.isFinite(+v) ? Math.min(hi, Math.max(lo, Math.round(+v))) : or);
 
 export function cleanSettings(raw, base = ROOM_DEFAULTS) {
   const r = raw && typeof raw === 'object' ? raw : {}, out = { ...base };
@@ -25,7 +25,7 @@ export function cleanSettings(raw, base = ROOM_DEFAULTS) {
 }
 
 export function cleanName(raw, or = 'Driver') {
-  const s = String(raw ?? '').normalize('NFC').replace(/[\p{C}<>&"'`]/gu, '').replace(/\s+/g, ' ').trim();
+  const s = (typeof raw === 'string' ? raw : '').normalize('NFC').replace(/[\p{C}<>&"'`]/gu, '').replace(/\s+/g, ' ').trim();
   return [...s].slice(0, NAME_LEN).join('').trim() || or;
 }
 
@@ -60,13 +60,18 @@ export function writeCars(list, session, clock) {
   return buf;
 }
 
+/** How far each value can really go, with room to spare. Physics with wilder numbers would never finish, or turn every car into nothing. */
+const FAR = { x: 1e4, z: 1e4, yaw: 1e3, vx: 200, vz: 200, wy: 50, steer: 2, throttle: 2, brake: 2, progress: 1e6, lapT: 1e5, fuel: 1e3, wear: 2, rpm: 1e5 };
+const real = (c) => F.every((f) => Math.abs(c[f]) <= FAR[f]) && c.fuel >= 0 && c.wear >= 0 && c.gear >= -1 && c.gear <= 6; // false for NaN too
+
 /** Session, clock and which cars are inside, or null if the message is malformed. Cheap enough for the server to run on every message. */
 export function readHead(buf) {
   if (!(buf instanceof ArrayBuffer) || buf.byteLength < HEAD + REC) return null;
   const v = new DataView(buf), n = v.getUint8(1);
   if (v.getUint8(0) !== 1 || n > MAX_CARS || buf.byteLength !== HEAD + REC * n) return null;
+  const clock = v.getFloat32(4, true); if (!(Math.abs(clock) < 1e5)) return null;
   const cars = []; for (let k = 0; k < n; k++) { const o = HEAD + REC * k; cars.push({ i: v.getUint8(o), lap: v.getUint8(o + 3), progress: v.getFloat32(o + 8 + 36, true) }); }
-  return { session: v.getUint16(2, true), clock: v.getFloat32(4, true), cars };
+  return { session: v.getUint16(2, true), clock, cars };
 }
 
 export function readCars(buf) {
@@ -76,6 +81,6 @@ export function readCars(buf) {
     const o = HEAD + REC * k, c = { i: v.getUint8(o), flags: v.getUint8(o + 1), gear: v.getInt8(o + 2), lap: v.getUint8(o + 3), gate: v.getUint8(o + 4), warnings: v.getUint8(o + 5), stops: v.getUint8(o + 6), penalty: v.getUint8(o + 7) };
     F.forEach((f, j) => (c[f] = v.getFloat32(o + 8 + j * 4, true)));
     return c;
-  }).filter((c) => F.every((f) => Number.isFinite(c[f])));
+  }).filter(real);
   return h;
 }

@@ -5,6 +5,7 @@ export const smooth = (a, b, v) => {
   return t * t * (3 - 2 * t);
 };
 export const wrapAngle = (a) => {
+  if (Math.abs(a) > 50) a %= 2 * Math.PI; // a wild value must not keep the loops below busy
   while (a > Math.PI) a -= 2 * Math.PI;
   while (a < -Math.PI) a += 2 * Math.PI;
   return a;

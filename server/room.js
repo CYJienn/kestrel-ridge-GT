@@ -9,6 +9,8 @@ const SILENT = 10e3, SILENT_AWAY = 150e3; // no word at all: the connection is d
 const STALLED = 4e3;               // connected, but not sending the cars it should drive
 const RELEASE = 6, QUALIFY_LIMIT = 240; // seconds
 const GRID_TIME = 13;             // seconds to look at the qualifying result before the start lights
+const FASTEST = 60;               // seconds: nobody gets round quicker than this
+const AHEAD = 30;                 // seconds that a car state may be ahead of the clock here
 const SKIP_TO = 1500;             // ms that are left of it once skipped
 
 /**
@@ -37,7 +39,7 @@ export class RoomCore {
 
   /** Returns { id } or { error: close code }. */
   join(msg) {
-    const d = this.data, token = String(msg?.token ?? '').slice(0, 64);
+    const d = this.data, token = typeof msg?.token === 'string' ? msg.token.slice(0, 64) : '';
     if (msg?.v !== VERSION) return { error: 4006 };
     if (token.length < 8) return { error: 4004 };
     if (d.banned.includes(token)) return { error: 4005 };
@@ -103,7 +105,7 @@ export class RoomCore {
     switch (m.t) {
       case 'ping': this.io.send(id, { t: 'pong', c: m.c, s: this.io.now() }); this.tick(); return;
       case 'me': if (m.name !== undefined) s.name = this.#freeName(cleanName(m.name, s.name), id); if (m.car) s.car = cleanCar(m.car, s.car); break;
-      case 'ready': s.ready = !!m.on; break;
+      case 'ready': if (s.ready === !!m.on) return; s.ready = !!m.on; break;
       case 'away': if (s.away === !!m.on) return; s.away = !!m.on; this.#room(); this.#assign(); this.save(); return;
       case 'leave': this.#leave(id, 4008); this.save(); return;
       case 'set': if (!host || !lobby) return; { const set = cleanSettings(m.settings, d.settings); set.max = Math.max(set.max, d.seats.length); d.settings = set; } break;
@@ -127,7 +129,7 @@ export class RoomCore {
   /** Car states go straight to everyone else, as long as they come from the browser that drives those cars. */
   binary(id, buf) {
     const S = this.data.session, h = S && readHead(buf);
-    if (!h || h.session !== S.n || h.cars.some((c) => this.runners[c.i] !== id)) return;
+    if (!h || h.session !== S.n || h.clock > (this.io.now() - S.base) / 1000 + AHEAD || h.cars.some((c) => this.runners[c.i] !== id)) return;
     for (const c of h.cars) { const e = S.entries[c.i]; if (Number.isFinite(c.progress)) e.prog = c.progress; }
     this.last.set(id, buf); this.seen.set(id, this.io.now()); this.drove.set(id, this.io.now());
     for (const s of this.data.seats) if (s.online && s.id !== id) this.io.send(s.id, buf);
@@ -212,7 +214,7 @@ export class RoomCore {
   #done(id, m) {
     const S = this.data.session, e = this.#mine(id, m), pen = Math.min(255, Math.max(0, +m.pen || 0)); let t = +m.time; if (!e || !Number.isFinite(t)) return;
     // The browser times its own cars to the physics step; the server only checks that the claim fits the clock.
-    if (S.kind === 'race') { const real = (this.io.now() - S.base) / 1000 - S.goAt + pen; if (Math.abs(t - real) > 4) t = real; } else if (!(t > 40)) return;
+    if (S.kind === 'race') { const real = (this.io.now() - S.base) / 1000 - S.goAt; if (real < FASTEST * S.settings.laps) return; if (Math.abs(t - real - pen) > 4) t = real + pen; } else if (!(t > 40)) return;
     Object.assign(e, { done: true, time: t, pen, stops: Math.min(99, m.stops | 0) });
     this.#all({ t: 'done', n: S.n, i: m.i, time: t, pen });
     // The winner is home: from now on the clock runs for everyone else.
