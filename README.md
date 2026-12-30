@@ -127,3 +127,7 @@ To pit, take the lane on the right before the main straight and stop in your box
 - **3D engine**: [Three.js](https://threejs.org), MIT. The full texts for the typeface and the engine are in `public/licenses.txt`.
 
 Team, sponsor and circuit names are made up.
+
+## Copyright
+
+© 2026 [CYJienn](https://github.com/CYJienn). All rights reserved. The code is here to be read. You may not copy, reuse, change or publish it without written permission, beyond what GitHub's terms of service allow for every public repository. The files named under Credits belong to their authors and keep their own licenses.
