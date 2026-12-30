@@ -2,10 +2,10 @@
 const LOCK = 0.85, DEAD = 0.05; // full lock is reached at this share of the joystick's radius, and nothing happens this close to its middle
 
 /** Joystick to steering, -1 to 1, right is positive. Small movements steer gently, so the car can be placed exactly. */
-export const stick = (x) => { const t = Math.min(1, Math.max(0, (Math.abs(x) / LOCK - DEAD) / (1 - DEAD))); return Math.sign(x) * t * (0.6 + 0.4 * t); };
+export const stick = (x) => { if (!Number.isFinite(x)) return 0; const t = Math.min(1, Math.max(0, (Math.abs(x) / LOCK - DEAD) / (1 - DEAD))); return Math.sign(x) * t * (0.6 + 0.4 * t); };
 
 export class Touch {
-  /** Reports into `input.touch`. `mode()` is 'slide' or 'buttons'. */
+  /** Reports into `input.touch`. `mode()` is 'buttons', 'fixed' or 'moving', the last two being joysticks. */
   constructor(input, mode) {
     this.input = input; this.mode = mode; this.held = new Map(); this.steer = null; this.on = false;
     const r = (this.root = document.createElement('div')); r.id = 'touch'; r.hidden = true;
@@ -25,24 +25,25 @@ export class Touch {
     const hold = e.target.closest('[data-h]'), tap = e.target.closest('[data-t]'); e.preventDefault();
     if (tap) { this.input.fired.add(tap.dataset.t); return; }
     this.root.setPointerCapture(e.pointerId);
-    if (hold && !(this.zone.contains(hold) && this.mode() === 'slide')) this.held.set(e.pointerId, { el: hold, pedals: !!hold.closest('#t-pedals') });
-    else if (this.zone.contains(e.target)) { // a thumb on the joystick moves it, a thumb anywhere else brings the joystick there
-      const b = this.ring.getBoundingClientRect(), R = b.width / 2, x = b.left + R, y = b.top + R, h = Math.hypot(e.clientX - x, e.clientY - y) <= R ? { x, y, R } : { x: e.clientX, y: e.clientY, R };
-      this.held.set(e.pointerId, h); this.#stick(h, e);
+    const mode = this.mode(), steer = this.zone.contains(e.target);
+    if (hold && !(steer && mode !== 'buttons')) this.held.set(e.pointerId, { el: hold, among: hold.closest('#t-pedals, #t-steer') });
+    else if (steer && mode !== 'buttons' && this.steer == null) { // a moving joystick comes to the thumb, a fixed one waits for it, near misses included
+      const b = this.ring.getBoundingClientRect(), R = b.width / 2, x = b.left + R, y = b.top + R, moving = mode === 'moving', h = moving ? { x: e.clientX, y: e.clientY, R, moving } : { x, y, R };
+      if (moving || Math.hypot(e.clientX - x, e.clientY - y) <= R * 1.5) { this.held.set(e.pointerId, h); this.#stick(h, e); }
     }
     this.#sync();
   }
   #move(e) {
     const h = this.held.get(e.pointerId); if (!h) return;
     if (h.x !== undefined) this.#stick(h, e);
-    else if (h.pedals) { // slide from one pedal to the other without lifting
-      const q = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('#t-pedals [data-h]'); if (q && q !== h.el) { h.el = q; this.#sync(); }
+    else if (h.among) { // slide from one pedal to the other without lifting, or from left to right
+      const q = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-h]'); if (q && q !== h.el && h.among.contains(q)) { h.el = q; this.#sync(); }
     }
   }
   #up(e) { if (e.type === 'pointerup') this.#fill(); const h = this.held.get(e.pointerId); if (!h) return; this.held.delete(e.pointerId); if (h.x !== undefined) this.#rest(); this.#sync(); }
-  /** The knob follows the thumb. Beyond the edge the whole joystick follows, so steering back works at once. */
+  /** The knob follows the thumb as far as the edge. Beyond it a moving joystick comes along, so steering back works at once. */
   #stick(h, e) {
-    let dx = e.clientX - h.x, dy = e.clientY - h.y; const d = Math.hypot(dx, dy); if (d > h.R) { const k = 1 - h.R / d; h.x += dx * k; h.y += dy * k; dx -= dx * k; dy -= dy * k; }
+    let dx = e.clientX - h.x, dy = e.clientY - h.y; const d = Math.hypot(dx, dy); if (d > h.R) { const k = 1 - h.R / d; if (h.moving) { h.x += dx * k; h.y += dy * k; } dx -= dx * k; dy -= dy * k; }
     this.steer = -stick(dx / h.R); const z = this.zone.getBoundingClientRect(); for (const q of [this.ring, this.knob]) { q.style.left = `${h.x - z.left}px`; q.style.top = `${h.y - z.top}px`; q.style.opacity = 1; } this.knob.style.transform = `translate(${dx}px, ${dy}px)`;
   }
   /** Back to its place in the corner. */
@@ -70,7 +71,7 @@ export class Touch {
   update(active, driving, auto) {
     const on = active && this.used; document.body.classList.toggle('touch', this.used);
     if (on !== this.on) { this.on = on; this.root.hidden = !on; if (!on) { this.held.clear(); this.#rest(); this.#sync(); } }
-    if (on && (this.was?.driving !== driving || this.was?.auto !== auto || this.was?.mode !== this.mode())) { this.was = { driving, auto, mode: this.mode() }; this.root.classList.toggle('idle', !driving); this.root.classList.toggle('manual', !auto); this.root.classList.toggle('slide', this.mode() === 'slide'); if (!driving) { this.held.clear(); this.#rest(); this.#sync(); } }
+    if (on && (this.was?.driving !== driving || this.was?.auto !== auto || this.was?.mode !== this.mode())) { if (this.was && this.was.mode !== this.mode()) { this.held.clear(); this.#rest(); this.#sync(); } this.was = { driving, auto, mode: this.mode() }; this.root.classList.toggle('idle', !driving); this.root.classList.toggle('manual', !auto); this.root.classList.toggle('stick', this.mode() !== 'buttons'); if (!driving) { this.held.clear(); this.#rest(); this.#sync(); } }
     this.input.touch = on ? { steer: this.steer, held: this.ids ?? new Set() } : null;
   }
 }

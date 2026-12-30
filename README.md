@@ -56,7 +56,7 @@ Good to know:
 
 | Action | Keyboard | Gamepad | Phone |
 | --- | --- | --- | --- |
-| Steer | A and D, or left and right arrows | Left stick | Joystick under your left thumb, or two buttons |
+| Steer | A and D, or left and right arrows | Left stick | Two buttons, or a joystick |
 | Throttle, brake | W and S, or up and down arrows | Triggers | Gas, Brake |
 | Swap view: outside, with the camera you picked last, or from the driver's seat | F | Y | View |
 | Rear view at the bottom of the screen | Hold left Shift | | Hold Rear |
@@ -78,7 +78,7 @@ Automatic gears are on by default. Hold the brake at a standstill to select reve
 
 Off the road, the car is slow but keeps moving, so a mistake costs seconds and not the race. If you are stuck, go back to the track with R.
 
-On a phone, hold it sideways. Phones start with low graphics; you can change that in the settings.
+On a phone, hold it sideways. Steer with two buttons, or choose a joystick in the settings: a fixed one stays in its corner, a moving one comes to wherever your thumb lands. Phones start with low graphics; you can change that in the settings.
 
 To pit, take the lane on the right before the main straight and stop in your box. The lane has a speed limit.
 

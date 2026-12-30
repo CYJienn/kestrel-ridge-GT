@@ -1,12 +1,12 @@
 import { esc } from './hud.js';
 import { ACTIONS, DEFAULT_KEYS, SLOTS, assign, keyName, keyNames, saveKeys, usable } from '../keys.js';
 
-const SETTINGS = 'krgt.settings';
-export const DEFAULTS = { mode: 'race', laps: 5, rivals: 11, level: 'amateur', weather: 'rain', time: 'midday', wear: 1, quality: 'high', steer: 'slide', volume: 0.7, abs: true, tc: true, esc: true, auto: true, line: true, countersteer: true, v: 2 };
-export const loadSettings = () => { try { const s = JSON.parse(localStorage.getItem(SETTINGS) || '{}'); if (s.v !== DEFAULTS.v) { delete s.weather; delete s.v; } if (!s.quality && globalThis.matchMedia?.('(pointer: coarse)').matches) s.quality = 'low'; return { ...DEFAULTS, ...s }; } catch { return { ...DEFAULTS }; } };
+const SETTINGS = 'krgt.settings', STEERING = ['buttons', 'fixed', 'moving']; // how phones steer. An older choice, 'slide', was only ever the default.
+export const DEFAULTS = { mode: 'race', laps: 5, rivals: 11, level: 'amateur', weather: 'rain', time: 'midday', wear: 1, quality: 'high', steer: 'buttons', volume: 0.7, abs: true, tc: true, esc: true, auto: true, line: true, countersteer: true, v: 2 };
+export const loadSettings = () => { try { const s = JSON.parse(localStorage.getItem(SETTINGS) || '{}'); if (s.v !== DEFAULTS.v) { delete s.weather; delete s.v; } if (!STEERING.includes(s.steer)) delete s.steer; if (!s.quality && globalThis.matchMedia?.('(pointer: coarse)').matches) s.quality = 'low'; return { ...DEFAULTS, ...s }; } catch { return { ...DEFAULTS }; } };
 export const saveSettings = (s) => { try { localStorage.setItem(SETTINGS, JSON.stringify(s)); } catch { /* private mode */ } };
 
-const OPTS = [['quality', 'Graphics', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]], ['steer', 'Touch steering', [['slide', 'Joystick'], ['buttons', 'Two buttons']]]];
+const OPTS = [['quality', 'Graphics', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]], ['steer', 'Touch steering', [['buttons', 'Two buttons'], ['fixed', 'Fixed joystick'], ['moving', 'Moving joystick']]]];
 const AIDS = [['abs', 'ABS'], ['tc', 'Traction control'], ['esc', 'Stability'], ['auto', 'Automatic gears'], ['line', 'Driving line'], ['countersteer', 'Slide help']];
 const HELP = [['gas', 'accelerate'], ['brake', 'brake, reverse'], ['left', 'steer left'], ['right', 'steer right'], ['up', 'shift up'], ['down', 'shift down'], ['view', 'swap view'], ['cams', 'other cameras'], ['mirror', 'rear view, hold'], ['back', 'look back, hold'], ['reset', 'back to track'], ['hand', 'handbrake']];
 
@@ -57,12 +57,12 @@ export class Screens {
   }
 
   pause(info) {
-    const r = this.mount('Paused', `<h2>Paused</h2><div class="acts"><button class="go" type="button">Resume</button><button class="plain" data-b="restart" type="button">${info.kind ? 'Restart from qualifying' : 'Restart'}</button>${info.kind ? `<button class="plain" data-b="stop" type="button">${info.kind === 'qualify' ? 'End qualifying now' : 'End race now'}</button>` : ''}<button class="plain" data-a="quit" type="button">Quit to menu</button></div>${this.aids()}
+    const r = this.mount('Paused', `<h2>Paused</h2><div class="acts"><button class="go" type="button">Resume</button><button class="plain" data-b="restart" type="button">${info.kind ? 'Restart from qualifying' : 'Restart'}</button>${info.kind ? `<button class="plain" data-b="stop" type="button">${info.kind === 'qualify' ? 'End qualifying now' : 'End race now'}</button>` : ''}<button class="plain" data-a="quit" type="button">Quit to menu</button></div>${this.options(['steer'])}${this.aids()}
       <label class="opt"><span>Volume</span><input type="range" min="0" max="1" step="0.05" value="${this.s.volume}"></label>
       <div><p id="trace-l">${info.trace ? 'Speed over the lap: last lap in orange, best lap in purple.' : 'Finish a lap to see your speed trace here.'}</p><canvas id="trace" aria-labelledby="trace-l" ${info.trace ? '' : 'hidden'}></canvas></div>
       <div class="acts"><button class="plain" data-a="telemetry" type="button" ${info.trace ? '' : 'hidden'}>Download telemetry</button><button class="plain" type="button" data-keys>Change keys</button><button class="plain" id="wheel" type="button">Set up steering wheel</button></div><p id="wheel-msg" role="status" hidden></p>${this.keys()}`);
     r.querySelector('.go').onclick = () => this.on.resume(); r.querySelector('.go').focus(); r.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => this.on[b.dataset.a]())); r.querySelectorAll('[data-b]').forEach((b) => (b.onclick = () => info[b.dataset.b]()));
-    r.querySelector('input').oninput = (e) => { this.s.volume = +e.target.value; saveSettings(this.s); this.on.setting('volume'); }; this.wireAids(r); this.wheel(r); r.querySelector('[data-keys]').onclick = info.controls; if (info.trace) this.#trace(info.trace);
+    r.querySelector('input').oninput = (e) => { this.s.volume = +e.target.value; saveSettings(this.s); this.on.setting('volume'); }; this.wireOptions(r); this.wireAids(r); this.wheel(r); r.querySelector('[data-keys]').onclick = info.controls; if (info.trace) this.#trace(info.trace);
   }
 
   #trace({ last, best, L }) {
