@@ -6,7 +6,7 @@ export const DEFAULTS = { mode: 'race', laps: 5, rivals: 11, level: 'amateur', w
 export const loadSettings = () => { try { const s = JSON.parse(localStorage.getItem(SETTINGS) || '{}'); if (s.v !== DEFAULTS.v) { delete s.weather; delete s.v; } if (!s.quality && globalThis.matchMedia?.('(pointer: coarse)').matches) s.quality = 'low'; return { ...DEFAULTS, ...s }; } catch { return { ...DEFAULTS }; } };
 export const saveSettings = (s) => { try { localStorage.setItem(SETTINGS, JSON.stringify(s)); } catch { /* private mode */ } };
 
-const OPTS = [['quality', 'Graphics', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]], ['steer', 'Touch steering', [['slide', 'Slide your thumb'], ['buttons', 'Two buttons']]]];
+const OPTS = [['quality', 'Graphics', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]], ['steer', 'Touch steering', [['slide', 'Joystick'], ['buttons', 'Two buttons']]]];
 const AIDS = [['abs', 'ABS'], ['tc', 'Traction control'], ['esc', 'Stability'], ['auto', 'Automatic gears'], ['line', 'Driving line'], ['countersteer', 'Slide help']];
 const HELP = [['gas', 'accelerate'], ['brake', 'brake, reverse'], ['left', 'steer left'], ['right', 'steer right'], ['up', 'shift up'], ['down', 'shift down'], ['view', 'swap view'], ['cams', 'other cameras'], ['mirror', 'rear view, hold'], ['back', 'look back, hold'], ['reset', 'back to track'], ['hand', 'handbrake']];
 

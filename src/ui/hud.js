@@ -18,7 +18,7 @@ export class Hud {
       <div id="timing" class="box"><div class="big"><span id="pos"></span><span id="laps"></span></div><div id="lap-now">0:00.0</div><dl><dt>Last</dt><dd id="last"></dd><dt>Best</dt><dd id="best"></dd></dl><div id="sectors"><span>1</span><span>2</span><span>3</span></div></div>
       <canvas id="map"></canvas>
       <div id="car" class="box"><div id="tires">${'<div></div>'.repeat(4)}</div><dl><dt>Fuel</dt><dd id="fuel"></dd><dt>Brakes</dt><dd id="brk"></dd><dt>Brake bias</dt><dd id="bias"></dd></dl></div>
-      <div id="cluster" class="box"><div id="rpm">${'<i></i>'.repeat(15)}</div><div class="main"><div id="speed"><span id="kmh">0</span><small>km/h</small></div><div id="gear">N</div></div><div id="pedals"><div><i class="b"></i></div><div><i class="t"></i></div></div><div id="aids"><span id="a-abs">ABS</span><span id="a-tc">TC</span><span id="a-esc">Stability</span></div></div>
+      <div id="cluster" class="box"><div id="rpm">${'<i></i>'.repeat(15)}</div><div class="main"><div id="speed"><span id="kmh">0</span><small>km/h</small></div><div id="tank"><small>Fuel</small><b id="fuel-2"></b></div><div id="gear">N</div></div><div id="pedals"><div><i class="b"></i></div><div><i class="t"></i></div></div><div id="aids"><span id="a-abs">ABS</span><span id="a-tc">TC</span><span id="a-esc">Stability</span></div></div>
       <div id="hint" class="box" hidden></div>
       <div id="timer" class="box" hidden></div>
       <div id="mirror" hidden></div>
@@ -71,7 +71,7 @@ export class Hud {
       const t = w.temp, hue = t < 92 ? 210 - clamp((t - 50) / 42, 0, 1) * 75 : 135 - clamp((t - 92) / 38, 0, 1) * 132, d = this.tires[[0, 1, 2, 3][i]];
       const txt = `${Math.round(t)}\u00b0|${Math.round((1 - w.wear) * 100)}%`; if (d._t !== txt) { d._t = txt; const [a, b] = txt.split('|'); d.innerHTML = `${a}<small>${b}</small>`; d.style.background = `hsl(${hue} 72% 60%)`; }
     });
-    const perLap = 2.95 * race.opt.wear; this.set('fuel', `${c.fuel.toFixed(1)} L`); el('fuel').className = c.fuel < perLap * 1.2 ? 'low' : ''; this.set('brk', `${Math.round((c.wheels[0].brakeT + c.wheels[1].brakeT) / 2)}\u00b0`); this.set('bias', `${(c.brakeBias * 100).toFixed(1)}%`);
+    const perLap = 2.95 * race.opt.wear; for (const id of ['fuel', 'fuel-2']) { this.set(id, `${c.fuel.toFixed(1)} L`); el(id).className = c.fuel < perLap * 1.2 ? 'low' : ''; } this.set('brk', `${Math.round((c.wheels[0].brakeT + c.wheels[1].brakeT) / 2)}\u00b0`); this.set('bias', `${(c.brakeBias * 100).toFixed(1)}%`);
     for (const [id, on, act] of [['a-abs', c.assist.abs, c.absActive], ['a-tc', c.assist.tc, c.tcActive], ['a-esc', c.assist.esc, c.escActive]]) el(id).className = !on ? 'off' : act ? 'act' : '';
 
     const T = el('tower'); T.hidden = !isRace && !quali;
