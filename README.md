@@ -56,7 +56,7 @@ Good to know:
 
 | Action | Keyboard | Gamepad | Phone |
 | --- | --- | --- | --- |
-| Steer | A and D, or left and right arrows | Left stick | Slide your left thumb, or two buttons |
+| Steer | A and D, or left and right arrows | Left stick | Joystick under your left thumb, or two buttons |
 | Throttle, brake | W and S, or up and down arrows | Triggers | Gas, Brake |
 | Swap view: outside, with the camera you picked last, or from the driver's seat | F | Y | View |
 | Rear view at the bottom of the screen | Hold left Shift | | Hold Rear |
@@ -68,6 +68,7 @@ Good to know:
 | Telemetry overlay | T | | |
 | Brake bias | [ and ] | | |
 | Menu | Esc or P | Menu | Button at the top right |
+| Full screen on and off | | | Button with the corners |
 
 To change keys, choose **Controls** on the start page, or **Change keys** in a room or in the menu during a race. Every action takes up to two keys. Your choice is saved in the browser.
 

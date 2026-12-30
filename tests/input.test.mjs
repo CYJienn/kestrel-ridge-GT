@@ -6,6 +6,7 @@ globalThis.addEventListener = () => {};
 globalThis.localStorage = { getItem: () => null, setItem() {} };
 Object.defineProperty(globalThis, 'navigator', { value: { getGamepads: () => pads }, configurable: true });
 const { Input } = await import('../src/input.js');
+const { stick } = await import('../src/ui/touch.js');
 const { loadKeys, saveKeys, assign } = await import('../src/keys.js');
 
 const pad = (...down) => ({ index: 0, id: 'pad', mapping: 'standard', axes: [0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: down.includes(i), value: down.includes(i) ? 1 : 0 })) });
@@ -50,4 +51,9 @@ test('touch steering, pedals and held buttons drive the car', () => {
   input.touch = { steer: 1, held: new Set(['gas', 'mirror']) }; for (let i = 0; i < 120; i++) input.apply(car, 1 / 120, {});
   assert.ok(car.ctl.steer > 0.3, 'steers left'); assert.equal(car.ctl.throttle, 1); assert.ok(input.on('mirror')); input.touch = { steer: null, held: new Set(['brake']) }; for (let i = 0; i < 120; i++) input.apply(car, 1 / 120, {});
   assert.ok(Math.abs(car.ctl.steer) < 0.01); assert.equal(car.ctl.brake, 1);
+});
+
+test('the joystick steers gently near its middle and fully near its edge', () => {
+  assert.equal(stick(0), 0); assert.ok(Math.abs(stick(0.04)) === 0, 'a resting thumb does nothing'); assert.equal(stick(1), 1); assert.equal(stick(-1), -1); assert.equal(stick(0.86), 1, 'full lock before the very edge');
+  let last = 0; for (let x = 0.05; x <= 1; x += 0.05) { const s = stick(x); assert.ok(s >= last && s <= 1, String(x)); assert.ok(Math.abs(s + stick(-x)) < 1e-12, 'the same both ways'); last = s; } assert.ok(stick(0.4) < 0.4, 'gentle in the middle');
 });
