@@ -1,4 +1,4 @@
-import { defineConfig, exports } from 'cf/config';
+import { bindings, defineConfig, exports } from 'cf/config';
 
 export default defineConfig({
   worker: {
@@ -9,6 +9,9 @@ export default defineConfig({
     assets: { runWorkerFirst: ['/api/*'] },
     // Each room is one Durable Object. The free plan needs the sqlite kind.
     exports: { RaceRoom: exports.durableObject({ storage: 'sqlite' }) },
+    // One network can make ten new rooms a minute.
+    env: { NEW_ROOM: bindings.rateLimit({ namespace: '4194', simple: { limit: 10, period: 60 } }) },
     observability: { enabled: true },
+    previewUrls: false,
   },
 });

@@ -5,7 +5,8 @@ import { botCar } from '../src/liveries.js';
 import { KESTREL_RIDGE } from '../src/sim/circuit.js';
 import { Race, DT } from '../src/sim/race.js';
 import { packCars, applyCars } from '../src/net/cars.js';
-import { readCars, readHead, cleanSettings, cleanName, cleanCar, shortName } from '../src/net/protocol.js';
+import { wrapAngle } from '../src/sim/math.js';
+import { readCars, readHead, writeCars, cleanSettings, cleanName, cleanCar, shortName } from '../src/net/protocol.js';
 
 const track = new Track(KESTREL_RIDGE), wet = new Track(KESTREL_RIDGE, { wet: 0.8, rain: 0.7 });
 const grid = (n, mine) => Array.from({ length: n }, (_, i) => ({ name: `Car ${i}`, code: `C${i}`, num: i + 1, bot: true, away: !mine(i) }));
@@ -100,4 +101,23 @@ test('24 cars fit on the grid and in the pits, each with its own look', () => {
 test('a car stuck in the gravel gets going again', () => {
   const r = new Race(track, { mode: 'practice', seed: 1 }), c = r.playerEntry.car; let at = 0, side = 0; for (let s = 0; s < track.L && !side; s += 7) for (const d of [-11, 11]) { const p = track.worldAt(s, d); if (track.surface(p.x, p.z, -1, {}).type === SURF.GRAVEL) { at = s; side = d; break; } }
   c.place(at, side, 0, 0); c.ctl.throttle = 1; c.ctl.brake = 0; let v = 0; for (let i = 0; i < 120 * 3; i++) { c.step(DT); if (c.wheels.filter((w) => w.surf.type === SURF.GRAVEL).length > 2) v = Math.max(v, c.speed); } assert.ok(v > 8, `${(v * 3.6).toFixed(0)} km/h`);
+});
+
+test('car states that no real car could have are dropped', () => {
+  const good = { i: 0, flags: 0, gear: 3, lap: 2, gate: 1, warnings: 0, stops: 0, penalty: 0, x: 10, z: 20, yaw: 1, vx: 30, vz: 40, wy: 0.2, steer: 0.1, throttle: 1, brake: 0, progress: 5000, lapT: 30, fuel: 40, wear: 0.2, rpm: 7000 };
+  const cars = (change, clock = 50) => readCars(writeCars([{ ...good, ...change }], 1, clock))?.cars.length ?? 'refused';
+  assert.equal(cars({}), 1);
+  for (const [k, v] of [['yaw', 3e38], ['wy', 3e38], ['vx', 1e6], ['x', Infinity], ['wear', -3e38], ['wear', 50], ['fuel', -1], ['gear', 127], ['progress', 3e38], ['rpm', NaN]]) assert.equal(cars({ [k]: v }), 0, `${k} ${v}`);
+  for (const clock of [NaN, Infinity, -Infinity, 3e38]) assert.equal(cars({}, clock), 'refused', `clock ${clock}`);
+  // The far end of what is allowed: 30 laps are 126 km, and the slowest race may take well over an hour.
+  assert.equal(cars({ progress: 130e3, lapT: 900, fuel: 0, wear: 1, gear: -1 }, 9000), 1);
+});
+
+test('an angle of any size is brought back into one turn', () => {
+  for (const a of [0, 3, -3, 7, -100.5, 1e6, 3e38, -3e38]) { const w = wrapAngle(a); assert.ok(Math.abs(w) <= Math.PI + 1e-9, String(a)); if (Math.abs(a) < 1e6) assert.ok(Math.abs(Math.sin(w) - Math.sin(a)) < 1e-6, String(a)); }
+});
+
+test('names and settings of the wrong kind do no harm', () => {
+  const odd = { toString: 1, valueOf: 1 };
+  assert.equal(cleanName(odd), 'Driver'); assert.equal(cleanName([1]), 'Driver'); assert.equal(cleanSettings({ laps: odd, max: [9] }).laps, 3); assert.ok(cleanCar({ num: odd, a: odd }).num >= 1);
 });

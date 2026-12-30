@@ -377,5 +377,5 @@ class Game {
 }
 
 try { sessionStorage.removeItem('krgt.retry'); } catch { /* private mode */ }
-const game = new Game(); window.game = game;
+const game = new Game(); if (import.meta.env.DEV) window.game = game; // for trying things out in the console during development
 game.init().catch((e) => { console.error(e); document.getElementById('load-text').textContent = `Could not start: ${e.message}. This game needs WebGL 2 with hardware graphics turned on.`; });

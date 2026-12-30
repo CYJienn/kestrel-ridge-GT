@@ -133,3 +133,18 @@ test('after the winner the others have the time the host set, then they are out'
   drive(60); finish(r, [[c, 160]]); assert.equal(r.room.phase, 'race'); drive(175); assert.equal(r.room.phase, 'race'); drive(8); assert.equal(r.room.phase, 'lobby');
   assert.deepEqual(r.last(b, 'results').results.rows.map((q) => [q.id, q.done]), [[b, true], [c, true], [a, false]]);
 });
+
+test('nobody can finish a race before they could have driven it', () => {
+  const r = open({ laps: 3 }), a = r.join('Ana'), b = r.join('Ben'); r.room.message(a, { t: 'start' }); finish(r, [[a, 101], [b, 99]]); assert.equal(r.room.phase, 'race');
+  const cheat = () => r.room.message(b, { t: 'done', n: S(r).n, i: idx(r, b), time: 5, pen: 0 });
+  cheat(); assert.equal(S(r).entries[idx(r, b)].done, false, 'on the grid'); r.io.t = S(r).base + S(r).goAt * 1000 + 100e3; cheat(); assert.equal(S(r).entries[idx(r, b)].done, false, 'after one lap'); assert.equal(S(r).endAt, undefined);
+  r.io.t += 200e3; finish(r, [[b, 300]]); assert.equal(S(r).entries[idx(r, b)].done, true, 'a real finish counts');
+});
+
+test('a car state from the future is not passed on', () => {
+  const r = open(), a = r.join('Ana'), b = r.join('Ben'); r.room.message(a, { t: 'start' }); const n = S(r).n, got = () => r.box.get(b).filter((m) => m instanceof ArrayBuffer).length;
+  const at = (clock) => { const buf = state(n, [0]); new DataView(buf).setFloat32(4, clock, true); r.room.binary(a, buf); };
+  at(5000); at(NaN); assert.equal(got(), 0); at(2); assert.equal(got(), 1);
+});
+
+test('a token that is not text is refused', () => { const r = open(); assert.deepEqual(r.room.join({ v: VERSION, token: { toString: 1 }, name: 'X' }), { error: 4004 }); });
