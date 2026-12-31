@@ -4,7 +4,7 @@ import { outline } from '../sim/track.js';
 import { esc } from './hud.js';
 
 /** Colors that go with each kind of land: background and line. */
-const TINT = { forest: ['#24402a', '#b9e3a8'], coast: ['#1c4456', '#a7e3f0'], desert: ['#6b3018', '#ffc98a'], alpine: ['#4a5d72', '#ffffff'], autumn: ['#63331a', '#ffc15c'], tropic: ['#0f5147', '#8df0c4'], volcano: ['#2b2024', '#ff7a4a'], city: ['#333a48', '#dfe6f5'], plain: ['#4b5a1e', '#f2ec8f'], moor: ['#4a2f4c', '#e6b9e6'], stadium: ['#1f4a3c', '#ffffff'] };
+const TINT = { forest: ['#24402a', '#b9e3a8'], coast: ['#1c4456', '#a7e3f0'], desert: ['#6b3018', '#ffc98a'], alpine: ['#4a5d72', '#ffffff'], autumn: ['#63331a', '#ffc15c'], tropic: ['#0f5147', '#8df0c4'], volcano: ['#2b2024', '#ff7a4a'], city: ['#333a48', '#dfe6f5'], plain: ['#4b5a1e', '#f2ec8f'], moor: ['#4a2f4c', '#e6b9e6'], stadium: ['#1f4a3c', '#ffffff'], sepang: ['#7a1620', '#ffd166'] };
 const drawn = new Map();
 
 /** The shape of a map as a small picture. The dot is the start. */

@@ -53,11 +53,11 @@ export function noiseTexture(size = 512) {
 }
 
 export const leafTexture = once((kind) => canvas(256, 256, (g, w) => {
-  const R = rng(5), fall = kind === 'autumn';
+  const R = rng(5), fall = kind === 'autumn', pink = kind === 'blossom';
   for (let i = 0; i < 420; i++) {
     const a = R() * 6.28, r = Math.sqrt(R()) * w * 0.44, x = w / 2 + Math.cos(a) * r, y = w / 2 + Math.sin(a) * r;
     const l = 20 + R() * 24 + (1 - y / w) * 9;
-    g.fillStyle = fall ? `hsl(${12 + R() ** 1.4 * 42} ${62 + R() * 26}% ${l + 8}%)` : `hsl(${78 + R() * 32} ${34 + R() * 20}% ${l}%)`;
+    g.fillStyle = pink ? (R() < 0.16 ? `hsl(${88 + R() * 20} 40% ${l}%)` : `hsl(${336 + R() * 18} ${58 + R() * 30}% ${l + 36}%)`) : fall ? `hsl(${12 + R() ** 1.4 * 42} ${62 + R() * 26}% ${l + 8}%)` : `hsl(${78 + R() * 32} ${34 + R() * 20}% ${l}%)`;
     g.save(); g.translate(x, y); g.rotate(R() * 6.28); g.beginPath(); g.ellipse(0, 0, 5 + R() * 7, 2.5 + R() * 3.4, 0, 0, 6.28); g.fill(); g.restore();
   }
 }));
@@ -82,6 +82,15 @@ export const SPONSORS = [
   ['HALCYON', '#0d1b2a', '#f2e9d8'], ['NORTHLINE', '#f4f4ef', '#b3261e'], ['PALISADE BRAKES', '#c8102e', '#ffffff'], ['ORBIT TELEMETRY', '#101418', '#53d3c7'],
   ['FERNWAY', '#1f5c3a', '#f3f0dc'], ['KESTREL RIDGE', '#e8e4d8', '#1c2b39'], ['MERIDIAN OIL', '#f0b323', '#161616'], ['TALLOW & PIKE', '#2a2d63', '#f6d9a8'],
 ];
+/** Fonts with Chinese characters on phones and computers. */
+export const HAN = '"Noto Sans SC","PingFang SC","Microsoft YaHei","Noto Sans CJK SC","Heiti SC",sans-serif';
+/** The same boards with new year greetings. */
+export const greetingTexture = once(() => canvas(2048, 256, (g) => {
+  [['\u65b0\u5e74\u5feb\u4e50', 1], ['GONG XI FA CAI', 0], ['\u606d\u559c\u53d1\u8d22', 1], ['\u4e07\u4e8b\u5982\u610f', 0], ['HAPPY NEW YEAR', 1], ['\u5927\u5409\u5927\u5229', 1], ['\u5e74\u5e74\u6709\u4f59', 0], ['SELAMAT TAHUN BARU CINA', 0]].forEach(([t, red], i) => {
+    const x = (i % 4) * 512, y = (i >> 2) * 128; g.fillStyle = red ? '#b5121b' : '#e9b12b'; g.fillRect(x, y, 512, 128); g.strokeStyle = g.fillStyle = red ? '#ffd566' : '#8c0c13'; g.lineWidth = 5; g.strokeRect(x + 9, y + 9, 494, 110); g.textAlign = 'center'; g.textBaseline = 'middle';
+    let s = 84; do { g.font = /[A-Z]/.test(t) ? `italic 800 ${s}px "Barlow Condensed", "Arial Narrow", Arial` : `900 ${s}px ${HAN}`; s -= 3; } while (g.measureText(t).width > 440); g.fillText(t, x + 256, y + 68);
+  });
+}));
 /** One strip holding every trackside board, eight cells wide. */
 export const boardTexture = once(() => canvas(2048, 256, (g, w, h) => {
   SPONSORS.forEach(([t, bg, fg], i) => {

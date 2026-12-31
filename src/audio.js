@@ -56,9 +56,19 @@ export class Sound {
 
   /** The grandstands: louder at once, then dying down over `s` seconds. */
   cheer(v = 1, s = 4) { if (!this.ready) return; this.cheerV = Math.max(this.cheerV, v); this.cheerT = Math.max(this.cheerT, s); }
+  /** Lion dance drums, cymbals and firecrackers, and a tune in five notes. */
+  drums() {
+    const C = this.ctx, t0 = C.currentTime + 0.3, beat = 0.19, later = (at, f) => setTimeout(f, (0.3 + at) * 1000);
+    const boom = (at, v) => { const o = C.createOscillator(), g = C.createGain(), t = t0 + at; o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(58, t + 0.16); g.gain.setValueAtTime(0.75 * v, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.34); o.connect(g).connect(this.master); o.start(t); o.stop(t + 0.4); later(at, () => this.burst(300, 0.07, 0.35 * v)); };
+    const clash = (at, v) => later(at, () => { this.burst(6200, 0.32, 0.17 * v, 'highpass'); this.burst(3400, 0.2, 0.12 * v, 'bandpass'); });
+    const pluck = (hz, at, len) => { for (const [k, v] of [[1, 0.13], [2, 0.05], [3.01, 0.02]]) { const o = C.createOscillator(), g = C.createGain(), t = t0 + at; o.type = 'triangle'; o.frequency.value = hz * k; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0008, t + len); o.connect(g).connect(this.master); o.start(t); o.stop(t + len + 0.05); } };
+    for (let bar = 0; bar < 7; bar++) { const b = bar * 8 * beat; for (const [k, v] of bar % 2 ? [[0, 1], [1, 0.5], [2, 0.8], [3, 0.5], [4, 1], [5, 0.6], [6, 0.9], [7, 0.7]] : [[0, 1], [2, 0.7], [3, 0.7], [4, 1], [6, 0.9]]) boom(b + k * beat, v); for (const k of bar % 2 ? [0, 2, 4, 6, 7] : [0, 4, 6]) clash(b + k * beat, k ? 0.7 : 1); }
+    const N = { c: 523.25, d: 587.33, e: 659.25, g: 783.99, a: 880, C: 1046.5 }; [...'e.g.a.gae.d.e...g.a.C.aga.g.e...d.e.g.ede.g.a...C.a.g.age.d.c...'].forEach((n, k) => { if (N[n] && k * beat < 10.4) pluck(N[n], k * beat, 0.55); });
+    for (let k = 0; k < 46; k++) later(4.4 + k * 0.055 + Math.random() * 0.05, () => this.burst(900 + Math.random() * 2600, 0.05, 0.1 + Math.random() * 0.22, 'bandpass')); this.cheer(0.5, 3); later(4.1, () => this.cheer(1, 9));
+  }
   /** A short tune for the podium, with brass and drums. */
-  fanfare() {
-    if (!this.ready) return; const C = this.ctx, t0 = C.currentTime + 0.35, bus = C.createGain(), f = C.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2300; bus.gain.value = 0.16; f.connect(bus).connect(this.master);
+  fanfare(festive = false) {
+    if (!this.ready) return; if (festive) { this.drums(); return; } const C = this.ctx, t0 = C.currentTime + 0.35, bus = C.createGain(), f = C.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2300; bus.gain.value = 0.16; f.connect(bus).connect(this.master);
     const note = (hz, at, len, v = 1) => { for (const [k, d] of [[1, -4], [1, 5], [2, 0], [0.5, 0]]) { const o = C.createOscillator(), g = C.createGain(), a = t0 + at; o.type = k === 2 ? 'triangle' : 'sawtooth'; o.frequency.value = hz * k; o.detune.value = d; g.gain.setValueAtTime(0, a); g.gain.linearRampToValueAtTime((k === 0.5 ? 0.3 : 0.4) * v, a + 0.035); g.gain.setTargetAtTime(0.26 * v, a + 0.05, 0.12); g.gain.setTargetAtTime(0, a + len, 0.07); o.connect(g).connect(f); o.start(a); o.stop(a + len + 0.6); } };
     const G = 392, C5 = 523.25, D5 = 587.33, E5 = 659.25, F5 = 698.46, G5 = 783.99, A5 = 880, C6 = 1046.5;
     for (const [hz, at, len] of [[G, 0, 0.13], [G, 0.18, 0.13], [C5, 0.36, 0.42], [E5, 0.9, 0.2], [D5, 1.13, 0.2], [C5, 1.36, 0.2], [F5, 1.6, 0.5], [E5, 2.2, 0.2], [F5, 2.45, 0.2], [G5, 2.7, 0.55], [A5, 3.35, 0.3], [G5, 3.7, 0.3], [C6, 4.05, 1.7]]) { note(hz, at, len); note(hz * 0.749, at, len, 0.5); }

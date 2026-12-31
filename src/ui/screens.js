@@ -2,7 +2,7 @@ import { esc } from './hud.js';
 import { ACTIONS, DEFAULT_KEYS, SLOTS, assign, keyName, keyNames, saveKeys, usable } from '../keys.js';
 
 const SETTINGS = 'krgt.settings', STEERING = ['buttons', 'fixed', 'moving']; // how phones steer. An older choice, 'slide', was only ever the default.
-export const DEFAULTS = { mode: 'race', laps: 5, rivals: 11, level: 'amateur', weather: 'rain', time: 'midday', wear: 1, track: 'kestrel', quality: 'high', steer: 'buttons', volume: 0.7, abs: true, tc: true, esc: true, auto: true, line: true, countersteer: true, v: 2 };
+export const DEFAULTS = { mode: 'race', laps: 5, rivals: 11, level: 'amateur', weather: 'rain', time: 'midday', wear: 1, track: 'kestrel', cny: 0, quality: 'high', steer: 'buttons', volume: 0.7, abs: true, tc: true, esc: true, auto: true, line: true, countersteer: true, v: 2 };
 export const loadSettings = () => { try { const s = JSON.parse(localStorage.getItem(SETTINGS) || '{}'); if (s.v !== DEFAULTS.v) { delete s.weather; delete s.v; } if (!STEERING.includes(s.steer)) delete s.steer; if (!s.quality && globalThis.matchMedia?.('(pointer: coarse)').matches) s.quality = 'low'; return { ...DEFAULTS, ...s }; } catch { return { ...DEFAULTS }; } };
 export const saveSettings = (s) => { try { localStorage.setItem(SETTINGS, JSON.stringify(s)); } catch { /* private mode */ } };
 
@@ -49,7 +49,7 @@ export class Screens {
     addEventListener('keydown', key, true); addEventListener('pointerdown', away, true);
     this.unlisten = () => { removeEventListener('keydown', key, true); removeEventListener('pointerdown', away, true); b.classList.remove('wait'); b.textContent = was; this.unlisten = null; };
   }
-  credit() { return `<p class="credit">Car based on <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener">Car Concept</a> by Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, modified. Midday sky from <a href="https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky" target="_blank" rel="noopener">Poly Haven</a>, CC0. <a href="/licenses.txt" target="_blank" rel="noopener">Licenses</a>.</p>`; }
+  credit() { return `<p class="credit">Car based on <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept" target="_blank" rel="noopener">Car Concept</a> by Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, modified. Midday sky from <a href="https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky" target="_blank" rel="noopener">Poly Haven</a>, CC0. Course of Sepang from <a href="https://github.com/bacinger/f1-circuits" target="_blank" rel="noopener">f1-circuits</a> by Tomislav Bacinger, MIT. <a href="/licenses.txt" target="_blank" rel="noopener">Licenses</a>.</p>`; }
 
   wheel(r) {
     const b = r.querySelector('#wheel'), m = r.querySelector('#wheel-msg'); let run = false;

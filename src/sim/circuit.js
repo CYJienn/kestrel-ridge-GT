@@ -1,4 +1,4 @@
-// The circuits. All of them are made up.
+// The circuits. All of them are made up, except Sepang.
 // x is right and z is down on the map. Each corner is a vertex of the course polygon with its own radius (metres).
 
 /**
@@ -18,7 +18,7 @@ function lay({ flip = false, turn = 0, corners, sea, ...def }) {
 export const LANDS = {
   forest: { near: 7, hill: 95, far: 330 }, coast: { near: 3, hill: 40, far: 170 }, desert: { near: 5, hill: 0, far: 0, form: 'mesa' }, alpine: { near: 9, hill: 170, far: 1050, form: 'peaks' },
   autumn: { near: 7, hill: 80, far: 260 }, tropic: { near: 4, hill: 60, far: 0 }, volcano: { near: 7, hill: 45, far: 120, form: 'cone' }, city: { near: 0.4, hill: 5, far: 150 },
-  plain: { near: 1.2, hill: 5, far: 25 }, moor: { near: 9, hill: 75, far: 240 }, stadium: { near: 2, hill: 22, far: 140 },
+  sepang: { near: 4, hill: 38, far: 190 }, plain: { near: 1.2, hill: 5, far: 25 }, moor: { near: 9, hill: 75, far: 240 }, stadium: { near: 2, hill: 22, far: 140 },
 };
 
 /** Everything next to the main straight, in metres from the start line: where the straight begins and ends, and the pit lane on the driver's right. */
@@ -109,5 +109,18 @@ const more = [
   },
 ];
 
-export const CIRCUITS = [KESTREL_RIDGE, ...more.map(lay)];
+/**
+ * Sepang International Circuit in Malaysia, the only real one here. The course follows measured points of the real road
+ * (bacinger/f1-circuits, MIT, see public/licenses.txt), so its corners and straights are where they are in reality.
+ * Heights, scenery and the pit lane are only made to look like it. The start line is further back than the real one, because
+ * 24 cars and the pit entry of this game have to fit on the straight.
+ */
+const SEPANG = {
+  id: 'sepang', name: 'Sepang International Circuit', km: 5.5, par: 124.0, about: 'The real one: two long straights and 15 corners', theme: 'sepang', fest: true, run: 14, straight: [-318, 515], start: [80, -81],
+  pit: { from: -300, laneFrom: -240, laneTo: 190, to: 268, offset: 20, wallOffset: 12.5, speed: 80 / 3.6, gap: 14 }, queue: [112, 8.4], stands: [4395, 4503, 4611, 4719, 4827, 4935].map((s) => [s, 1, 98, 14, 7]), more: true, halfWidth: 7.6, straightHalfWidth: 8.6,
+  corners: [[-506, -34], [-520, -35], [-532, -41], [-541, -50], [-546, -63], [-546, -77], [-541, -91], [-530, -102], [-514, -107], [-495, -103], [-461, -91], [-450, -93], [-440, -102], [-437, -114], [-440, -129], [-450, -145], [-474, -174], [-483, -191], [-490, -212], [-493, -233], [-493, -256], [-487, -314], [-478, -341], [-464, -369], [-449, -387], [-427, -407], [-404, -423], [-380, -432], [-242, -476], [-139, -517], [-71, -547], [-26, -567], [-11, -573], [0, -573], [10, -566], [14, -554], [33, -447], [45, -392], [61, -326], [73, -300], [86, -282], [110, -263], [132, -251], [155, -245], [177, -244], [203, -248], [229, -258], [247, -272], [283, -310], [301, -321], [329, -330], [352, -331], [376, -328], [395, -320], [411, -307], [613, -77], [614, -66], [610, -53], [575, 24], [565, 31], [553, 34], [369, 45], [196, 65], [101, 81], [92, 88], [89, 100], [97, 114], [165, 151], [179, 166], [190, 188], [195, 211], [194, 244], [190, 271], [184, 298], [168, 332], [143, 367], [130, 376], [118, 378], [103, 375], [92, 368], [-119, 194], [-134, 188], [-153, 187], [-174, 192], [-251, 232], [-271, 238], [-296, 242], [-317, 241], [-357, 234], [-384, 223], [-402, 209], [-426, 178], [-434, 154], [-435, 140], [-425, 124], [-404, 115], [433, -39], [445, -49], [454, -69], [449, -86], [434, -102], [409, -106]].map(([x, z]) => ({ x, z, r: 400 })),
+  elevation: [[0, 0], [0.09, 0], [0.13, -3.5], [0.18, -2.5], [0.24, 4], [0.29, 8], [0.35, 3.5], [0.42, 2], [0.5, -1], [0.56, 0], [0.6, 7], [0.65, 9.5], [0.71, 5], [0.77, 7], [0.82, 3.5], [0.9, 2], [0.96, 0.5]],
+};
+
+export const CIRCUITS = [KESTREL_RIDGE, ...more.map(lay), SEPANG];
 export const circuitById = (id) => CIRCUITS.find((c) => c.id === id) ?? KESTREL_RIDGE;

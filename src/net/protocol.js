@@ -14,8 +14,8 @@ export const CHOICES = {
 /** Championship points for the first ten, and one more for the fastest lap. */
 export const POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1], FASTEST_POINT = 1;
 
-/** `level` is what a new bot starts with. Each bot can then get its own. `warm` are the practice laps before qualifying, `races` the maps in a championship, 1 being a single race. */
-export const ROOM_DEFAULTS = { max: 8, laps: 3, limit: MIN_LIMIT, level: 'amateur', weather: 'dry', time: 'midday', wear: 1, track: 'kestrel', warm: 0, races: 1 };
+/** `level` is what a new bot starts with. Each bot can then get its own. `warm` are the practice laps before qualifying, `races` the maps in a championship, 1 being a single race, `cny` 1 for Chinese New Year decorations at Sepang. */
+export const ROOM_DEFAULTS = { max: 8, laps: 3, limit: MIN_LIMIT, level: 'amateur', weather: 'dry', time: 'midday', wear: 1, track: 'kestrel', warm: 0, races: 1, cny: 0 };
 
 /** Socket close codes after which trying again is pointless. */
 export const CLOSED = { 4001: 'You opened this room in another tab.', 4003: 'This room is full.', 4004: 'This room does not exist, or it has closed.', 4005: 'The host removed you from this room.', 4006: 'The game was updated. Reload the page to join.', 4008: 'You left the room.' };
@@ -25,7 +25,7 @@ const int = (v, lo, hi, or) => ((typeof v === 'number' || typeof v === 'string')
 export function cleanSettings(raw, base = ROOM_DEFAULTS) {
   const r = raw && typeof raw === 'object' ? raw : {}, out = { ...base };
   out.max = int(r.max, MIN_CARS, MAX_CARS, base.max); out.laps = int(r.laps, 1, MAX_LAPS, base.laps); out.limit = int(r.limit, MIN_LIMIT, MAX_LIMIT, base.limit);
-  out.warm = int(r.warm, 0, MAX_WARM, base.warm); out.races = int(r.races, 1, MAX_RACES, base.races);
+  out.warm = int(r.warm, 0, MAX_WARM, base.warm); out.races = int(r.races, 1, MAX_RACES, base.races); out.cny = int(r.cny, 0, 1, base.cny);
   for (const k in CHOICES) if (CHOICES[k].includes(r[k])) out[k] = r[k];
   return out;
 }

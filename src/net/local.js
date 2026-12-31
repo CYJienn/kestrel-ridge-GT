@@ -31,7 +31,7 @@ const KEY = 'krgt.solo';
 /** `s` are the player's general settings. The first time, they say how to begin. */
 export function loadSolo(s, store = globalThis.localStorage) {
   let p = null; try { p = JSON.parse(store.getItem(KEY)); } catch { /* unreadable or private mode */ }
-  const settings = cleanSettings({ laps: s.laps, level: s.level, max: s.rivals + 1, ...p?.settings, weather: s.weather, time: s.time, wear: s.wear, track: s.track }, ROOM_DEFAULTS), ok = (l) => CHOICES.level.includes(l);
+  const settings = cleanSettings({ laps: s.laps, level: s.level, max: s.rivals + 1, ...p?.settings, weather: s.weather, time: s.time, wear: s.wear, track: s.track, cny: s.cny }, ROOM_DEFAULTS), ok = (l) => CHOICES.level.includes(l);
   const levels = Array.isArray(p?.levels) ? p.levels.filter(ok) : Array.from({ length: settings.max - 1 }, () => settings.level);
   return { settings, levels: levels.slice(0, Math.min(MAX_CARS, settings.max) - 1) };
 }

@@ -22,7 +22,7 @@ export const inviteLink = (code) => `${location.origin}${location.pathname}?room
 export class Online {
   /**
    * `game` is told about: roomChanged(), sessionStarted(), sessionEnded(results), cupOver(final), halted(), roomClosed(text), and gets
-   * the map ready with needTrack(id). `token` is the secret of our seat. With `solo`, { settings, levels }, the room is run right here, without a server.
+   * the map ready with needTrack(id, cny). `token` is the secret of our seat. With `solo`, { settings, levels }, the room is run right here, without a server.
    */
   constructor(game, code, { token, solo = null } = {}) {
     this.solo = !!solo; this.game = game; this.code = code; this.id = 0; this.room = null; this.session = null; this.race = null; this.sent = 0; this.lost = false; this.rejoin = false; this.last = null;
@@ -78,7 +78,7 @@ export class Online {
 
   /** A new session: build the race with every car driven elsewhere, then the server says which ones are ours. */
   #begin(S) {
-    this.game.needTrack(S.track); const st = S.settings, race = S.kind === 'race'; this.session = S; this.given = false; this.sent = -Infinity; this.every = sendEvery(S.entries.filter((e) => !e.bot).length);
+    this.game.needTrack(S.track, S.settings.cny); const st = S.settings, race = S.kind === 'race'; this.session = S; this.given = false; this.sent = -Infinity; this.every = sendEvery(S.entries.filter((e) => !e.bot).length);
     const grid = S.entries.map((e) => {
       const livery = e.bot ? botCar(e.rid) : e.car;
       return { id: e.id, bot: e.bot, player: e.id === this.id, name: e.bot ? botName(e.no, ROSTER[e.rid][0]) : e.name, code: e.bot ? botCode(e.no) : shortName(e.name), rosterId: e.rid, level: e.level, livery, num: livery.num, release: e.release ?? 0, gone: e.gone, away: true };
