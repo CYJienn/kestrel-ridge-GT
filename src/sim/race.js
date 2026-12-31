@@ -18,8 +18,10 @@ export const LEVELS = { rookie: 0.86, amateur: 0.905, pro: 0.945, elite: 0.98 };
 /** Gaps: a time is noted every STEP metres, from BACK metres before the first line, which is behind the last place on the grid. */
 const STEP = 10, BACK = 220;
 
-/** How much a trip off the road costs in qualifying, after one warning. */
-export const QUALIFY_PENALTY = 2;
+/** What a trip off the road with all four wheels costs: in a race every fourth time, in qualifying every time after one warning. */
+export const LIMITS_PENALTY = 3, QUALIFY_PENALTY = 2;
+/** Being put back on the track saves a crash, so every third time costs something as well. */
+export const RESETS = 3, RESET_PENALTY = 2;
 /** Practice starts here, at speed. */
 const RUN_UP = 260, RUN_SPEED = 45;
 /**
@@ -49,7 +51,7 @@ export class Race {
       const car = new Vehicle(track), base = LEVELS[spec.level] ?? LEVELS[o.level] ?? LEVELS.pro, spread = race ? (0.5 - g / Math.max(1, count - 1)) * 0.022 : 0;
       const e = {
         car, player: false, bot: true, grid: g + 1, pos: g + 1, lap: 0, laps: [], best: Infinity, last: 0, lapT: 0, sector: 0, sectors: [0, 0, 0], bestSectors: [Infinity, Infinity, Infinity],
-        progress: 0, prevS: 0, gate: 0, warnings: 0, penalty: 0, invalid: false, offT: 0, done: false, total: 0, stops: 0, pit: null, gap: 0,
+        progress: 0, prevS: 0, gate: 0, warnings: 0, resets: 0, penalty: 0, invalid: false, offT: 0, done: false, total: 0, stops: 0, pit: null, gap: 0,
         release: 0, released: o.mode !== 'qualify', gone: false, absent: false, ghostT: 0, remote: null, driver: null, ...spec,
       };
       car.entry = e; car.fuel = this.startFuel; car.useRate = o.wear; e.box = track.pit.boxes[g % track.pit.boxes.length];
@@ -131,7 +133,14 @@ export class Race {
     // Rolling, so going off costs time but not the whole race.
     car.place((at + T.L) % T.L, inLane ? T.pitD[car.proj.i] : T.sample(T.lineN, at), 0, inLane || !this.running ? 0 : 14);
     if (this.opt.net && car.entry) car.entry.ghostT = 2.5; // others may be closer than this screen shows
-    this.events.push({ type: 'reset', car });
+    this.events.push({ type: 'reset', car }); this.#countReset(car.entry);
+  }
+
+  /** Only the player asks to be put back. A bot is only put back when it is stuck. */
+  #countReset(e) {
+    const o = this.opt; if (!e?.player || e.driver || e.remote || e.done || !this.running || o.warm || o.mode === 'practice') return;
+    e.resets = (e.resets + 1) % RESETS; if (e.resets) return void this.events.push({ type: 'resets', entry: e, n: e.resets });
+    e.penalty += RESET_PENALTY; this.events.push({ type: 'penalty', entry: e, why: `${RESETS} resets`, add: RESET_PENALTY });
   }
 
   /** Cars that others drive through: everyone in qualifying, and online also finished cars and ones just put back on track. */
@@ -299,7 +308,7 @@ export class Race {
       const off = c.wheels.every((w) => Math.abs(w.surf.d) > w.surf.hw + 0.15) && c.speed > 8;
       if (off && !e.off) {
         e.off = true; e.invalid = true; e.warnings++;
-        const quali = this.opt.mode === 'qualify' && !this.opt.warm, add = quali ? QUALIFY_PENALTY : 5, pen = e.player && (quali ? e.lap === 1 && e.warnings > 1 : this.opt.mode === 'race' && e.warnings % 4 === 0);
+        const quali = this.opt.mode === 'qualify' && !this.opt.warm, add = quali ? QUALIFY_PENALTY : LIMITS_PENALTY, pen = e.player && (quali ? e.lap === 1 && e.warnings > 1 : this.opt.mode === 'race' && e.warnings % 4 === 0);
         if (pen) e.penalty += add;
         this.events.push(pen ? { type: 'penalty', entry: e, why: 'Track limits', add } : { type: 'limits', entry: e, n: e.warnings });
       }

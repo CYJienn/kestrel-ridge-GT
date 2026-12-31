@@ -222,3 +222,8 @@ test('points stay with a player who drops out between races, and a car waits in 
   const r = open({ laps: 1, races: 2 }), a = r.join('Ana'), b = r.join('Ben'), c = r.join('Cho'); r.room.message(a, { t: 'start' }); raceMap(r, [a, b, c], [102, 101, 100]); r.room.drop(c); r.wait(20, a, b); r.wait(26, a, b); for (const id of [a, b]) r.load(id, r.room.data.stage.track); assert.equal(r.room.phase, 'qualify');
   assert.equal(r.room.runners[idx(r, c)], 0); assert.equal(r.join('Cho'), c); assert.equal(r.room.runners[idx(r, c)], c); assert.equal(r.last(c, 'room').room.cup.rows[0].name, 'Cho');
 });
+
+test('a room that races by distance works out the laps for each map', () => {
+  const r = open(), a = r.join('Ana', 'token-one'), b = r.join('Bo', 'token-two'); r.room.message(a, { t: 'set', settings: { by: 'km', dist: 20, track: 'cinder' } }); r.room.message(b, { t: 'ready', on: true }); r.load(a, 'cinder'); r.load(b, 'cinder');
+  r.room.message(a, { t: 'start' }); assert.equal(S(r).settings.laps, 6, '6 laps of 3.65 km'); assert.equal(r.room.data.settings.laps, 3, 'the setting itself stays as it was');
+});

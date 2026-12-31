@@ -406,9 +406,10 @@ class Game {
       else if (e.type === 'sector' && mine) { const i = e.i, all = Math.min(...this.race.entries.map((q) => q.bestSectors[i])); H.sector(i, e.t <= all + 1e-6 ? 'best' : e.t <= me.bestSectors[i] + 1e-6 ? 'good' : 'slow'); }
       else if (e.type === 'lap' && mine) this.lapDone(e);
       else if (e.type === 'limits' && mine) H.note(quali && !warm ? 'Track limits. Next time costs 2 seconds' : this.race.opt.mode === 'race' ? `Track limits: warning ${((e.n - 1) % 4) + 1} of 3` : 'Track limits: this lap won\u2019t count', 'warn');
+      else if (e.type === 'resets' && mine) H.note(`Reset: warning ${e.n} of 2. The third one costs 2 seconds`, 'warn', 3000);
       else if (e.type === 'penalty' && mine) H.note(`${e.why}: ${e.add} second penalty`, 'bad', 3600);
       else if (e.type === 'pit' && mine) H.note('Fuel and tires: hold still', '', 5000); else if (e.type === 'pitdone' && mine) H.note('Go. Pit limiter is on until the exit.', 'good');
-      else if (e.type === 'finish' && mine) { H.note(warm ? 'Practice is over. Now the others finish theirs' : quali ? `Qualifying lap ${fmt(me.total)}${me.penalty ? `, with ${me.penalty} s for track limits` : ''}` : `Finished P${me.pos}`, me.pos === 1 ? 'best' : 'good', 4000); this.finishT = 0; this.race.autopilot(me, { ...me.ai, skill: 0.8 }); }
+      else if (e.type === 'finish' && mine) { H.note(warm ? 'Practice is over. Now the others finish theirs' : quali ? `Qualifying lap ${fmt(me.total)}${me.penalty ? `, with ${me.penalty} s of penalties` : ''}` : `Finished P${me.pos}`, me.pos === 1 ? 'best' : 'good', 4000); this.finishT = 0; this.race.autopilot(me, { ...me.ai, skill: 0.8 }); }
       else if (e.type === 'finish' && !e.entry.bot) this.finished(e.entry);
     }
   }

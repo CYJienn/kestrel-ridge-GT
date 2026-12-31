@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Track, SURF, outline } from '../src/sim/track.js';
 import { CIRCUITS, LANDS, circuitById } from '../src/sim/circuit.js';
 import { Race, DT } from '../src/sim/race.js';
-import { CHOICES, ROOM_DEFAULTS, cleanSettings, readCars } from '../src/net/protocol.js';
+import { CHOICES, ROOM_DEFAULTS, cleanSettings, lapsFor, readCars } from '../src/net/protocol.js';
 import { packCars, applyCars } from '../src/net/cars.js';
 import { mapCards } from '../src/ui/maps.js';
 
@@ -65,4 +65,10 @@ test('practice laps: as many as asked for, without penalties', () => {
 test('Sepang is laid out like the real circuit, and Chinese New Year is a choice of its own', () => {
   const [c, S] = all.find(([q]) => q.id === 'sepang'); assert.ok(Math.abs(S.L - 5543) < 60, `${S.L} m, the real one has 5543`); let turned = 0; for (let i = 0; i < S.n; i++) turned += S.k[i] * S.ds; assert.ok(Math.abs(Math.abs(turned) - 2 * Math.PI) < 0.1); assert.ok(c.fest); assert.equal(CIRCUITS.filter((q) => q.fest).length, 1);
   assert.equal(ROOM_DEFAULTS.cny, 0, 'off until someone wants it'); for (const [given, kept] of [[1, 1], [0, 0], [7, 1], ['yes', 0], [undefined, 0]]) assert.equal(cleanSettings({ track: 'sepang', cny: given }).cny, kept, String(given));
+});
+
+test('a race by distance: whole laps, rounded up, on every map', () => {
+  for (const [c, T] of all) { assert.ok(Math.abs(c.len - T.L) < 1, `${c.id}: ${c.len} is written down, ${T.L} is real`); assert.ok(Math.abs(c.km - T.L / 1000) < 0.07, c.id); const n = lapsFor({ by: 'km', dist: 15, laps: 9 }, c.id); assert.ok(n * T.L >= 15000 && (n - 1) * T.L < 15000, `${c.id}: ${n} laps`); assert.equal(lapsFor({ by: 'laps', dist: 15, laps: 9 }, c.id), 9); }
+  assert.equal(lapsFor({ by: 'km', dist: 100 }, 'cinder'), 28); assert.equal(lapsFor({ by: 'km', dist: 3 }, 'sepang'), 1);
+  assert.equal(ROOM_DEFAULTS.dist, 15); for (const [given, kept] of [[0, 3], [250, 100], ['42', 42], ['x', 15]]) assert.equal(cleanSettings({ by: 'km', dist: given }).dist, kept); assert.equal(cleanSettings({ by: 'miles' }).by, 'laps');
 });

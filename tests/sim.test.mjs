@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Track, SURF } from '../src/sim/track.js';
 import { KESTREL_RIDGE } from '../src/sim/circuit.js';
 import { Vehicle } from '../src/sim/vehicle.js';
-import { Race, DT } from '../src/sim/race.js';
+import { Race, DT, LIMITS_PENALTY, RESET_PENALTY } from '../src/sim/race.js';
 import { Driver } from '../src/sim/ai.js';
 
 const track = new Track(KESTREL_RIDGE);
@@ -99,4 +99,25 @@ test('someone who joins late sees the same gaps, give or take a little', () => {
 test('a pro rival laps cleanly and faster than a rookie', () => {
   const lap = (skill) => { const r = new Race(track, { mode: 'practice', laps: 3, seed: 5 }), e = r.playerEntry; e.driver = new Driver(e.car, track, { skill, aggression: 0.5, consistency: 0.95, seed: 1 }); e.driver.box = e.box; let hits = 0; for (let i = 0; i < 120 * 130 && !e.laps.length; i++) { r.step(DT); for (const q of r.drain()) if (q.type === 'hit') hits++; } assert.ok(finite(e.car)); assert.equal(hits, 0); return e.laps[0]?.t ?? Infinity; };
   const pro = lap(0.945), rookie = lap(0.86); assert.ok(pro < rookie && rookie < 125, `pro ${pro}, rookie ${rookie}`);
+});
+
+/** A race that is under way, with the player's car on the road and nobody at its wheel. */
+const underway = (opt = {}) => { const r = new Race(track, { mode: 'race', laps: 3, rivals: 1, seed: 3, ...opt }); while (!r.running) r.step(DT); r.playerEntry.car.place(900, 0, 0, 30); r.drain(); return r; };
+const said = (r, type) => r.drain().filter((e) => e.type === type && e.entry?.player);
+
+test('leaving the road with all four wheels: three warnings, then 3 seconds', () => {
+  const r = underway(), e = r.playerEntry; const off = (d) => { e.car.place(900, d, 0, 25); r.step(DT); r.step(DT); };
+  for (let n = 1; n <= 8; n++) { off(11); off(0); assert.equal(e.warnings, n); assert.equal(e.penalty, Math.floor(n / 4) * LIMITS_PENALTY, `after ${n}`); } assert.equal(LIMITS_PENALTY, 3);
+  assert.deepEqual(said(r, 'penalty').map((q) => q.add), [3, 3]);
+});
+
+test('every reset is a warning, and every third one costs 2 seconds', () => {
+  const r = underway(), e = r.playerEntry; const heard = []; for (let n = 1; n <= 7; n++) { r.recover(e.car); heard.push(...r.drain().filter((q) => q.type === 'resets' || q.type === 'penalty').map((q) => (q.type === 'penalty' ? `+${q.add}` : q.n))); assert.equal(e.penalty, Math.floor(n / 3) * RESET_PENALTY); }
+  assert.deepEqual(heard, [1, 2, '+2', 1, 2, '+2', 1]);
+});
+
+test('resets cost nothing for bots, in practice and after the flag', () => {
+  const r = underway(), bot = r.entries.find((e) => !e.player); for (let n = 0; n < 3; n++) r.recover(bot.car); assert.equal(bot.penalty, 0);
+  r.playerEntry.done = true; for (let n = 0; n < 3; n++) r.recover(r.playerEntry.car); assert.equal(r.playerEntry.penalty, 0);
+  const p = new Race(track, { mode: 'practice' }); for (let n = 0; n < 3; n++) p.recover(p.playerEntry.car); assert.equal(p.playerEntry.penalty, 0);
 });

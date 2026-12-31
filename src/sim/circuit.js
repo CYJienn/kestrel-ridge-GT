@@ -27,7 +27,7 @@ const SHORT = { straight: [-395, 215], pit: { from: -400, laneFrom: -330, laneTo
 
 // Kestrel Ridge: a fictional 4+ km circuit. The lap direction is clockwise on the map.
 export const KESTREL_RIDGE = {
-  id: 'kestrel', name: 'Kestrel Ridge', km: 4.2, par: 88.7, about: 'Wooded hills and 27 metres of climb', theme: 'forest', ...LONG,
+  id: 'kestrel', name: 'Kestrel Ridge', km: 4.2, len: 4195, par: 88.7, about: 'Wooded hills and 27 metres of climb', theme: 'forest', ...LONG,
   start: [120, 0], wide: [-480, 460],
   corners: [
     { x: -455, z: 0, r: 34, name: 'Anvil' },
@@ -55,55 +55,55 @@ export const KESTREL_RIDGE = {
   stands: [[470, 1, 60, 11, 9], [1960, 1, 50, 9, 7], [2790, 1, 64, 12, 9], [3560, 1, 56, 10, 8]], bridge: 2330, // metres from the start, side, length, rows, gap to the barrier
 };
 
-/** The other ten. `par` is the ideal dry lap in seconds, which also tells the room server what is possible, and `km` the length. */
+/** The other ten. `par` is the ideal dry lap in seconds, which also tells the room server what is possible, `km` the length, and `len` the same in metres. */
 const more = [
   {
-    id: 'saltmarsh', name: 'Saltmarsh Bay', km: 4.7, par: 84.0, about: 'Fast bends along the beach', theme: 'coast', ...LONG, turn: 20, sea: { dir: [0, 1], at: [62, 125], level: -1 }, halfWidth: 6.6, straightHalfWidth: 7.6,
+    id: 'saltmarsh', name: 'Saltmarsh Bay', km: 4.7, len: 4738, par: 84.0, about: 'Fast bends along the beach', theme: 'coast', ...LONG, turn: 20, sea: { dir: [0, 1], at: [62, 125], level: -1 }, halfWidth: 6.6, straightHalfWidth: 7.6,
     corners: [[-560, 10, 62, 'Lighthouse'], [-610, -270, 200, 'Dune'], [-470, -520, 108, 'Reed Bed'], [-560, -800, 120, 'Saltpan'], [-280, -930, 95, 'Causeway'], [60, -760, 170, 'Heron'], [340, -900, 130, 'Mudflat'], [640, -820, 105, 'Skiff'], [540, -520, 110, 'Estuary'], [800, -390, 110, 'Groyne'], [1040, -420, 75, 'Harbour Wall'], [990, 0, 68, 'Breakwater']],
     elevation: [[0, 2], [0.12, 2.5], [0.22, 7], [0.32, 10], [0.42, 8], [0.52, 12], [0.62, 9], [0.72, 5], [0.84, 7], [0.93, 3]],
   },
   {
-    id: 'mesa', name: 'Red Mesa', km: 4.3, par: 90.1, about: 'Desert canyon with blind climbs', theme: 'desert', ...LONG, turn: -35, halfWidth: 6.2, straightHalfWidth: 7.4,
+    id: 'mesa', name: 'Red Mesa', km: 4.3, len: 4250, par: 90.1, about: 'Desert canyon with blind climbs', theme: 'desert', ...LONG, turn: -35, halfWidth: 6.2, straightHalfWidth: 7.4,
     corners: [[-430, 0, 40, 'Coyote'], [-350, -190, 62, 'Dry Wash'], [-570, -340, 72, 'Arroyo'], [-620, -570, 80, 'Hoodoo'], [-370, -700, 62, 'Rimrock'], [-280, -480, 58, 'Slot'], [-50, -420, 88, 'Sandstone'], [60, -630, 72, 'Mesa Top'], [350, -710, 115, 'Long Shadow'], [510, -510, 60, 'Rattler'], [370, -330, 52, 'Gulch'], [620, -240, 75, 'Cactus'], [830, -330, 70, 'Thunderhead'], [840, 0, 62, 'Homestead']],
     elevation: [[0, 0], [0.09, 1], [0.17, 9], [0.27, 24], [0.35, 33], [0.43, 24], [0.5, 20], [0.58, 34], [0.66, 30], [0.74, 15], [0.82, 9], [0.9, 7], [0.96, 1.5]],
   },
   {
-    id: 'glacier', name: 'Glacier Pass', km: 4.9, par: 106.8, about: 'Hairpins up a snowy mountain', theme: 'alpine', ...LONG, flip: true, turn: 10, halfWidth: 6, straightHalfWidth: 7.2,
+    id: 'glacier', name: 'Glacier Pass', km: 4.9, len: 4941, par: 106.8, about: 'Hairpins up a snowy mountain', theme: 'alpine', ...LONG, flip: true, turn: 10, halfWidth: 6, straightHalfWidth: 7.2,
     corners: [[-400, 0, 46, 'Chalet'], [-500, -250, 80, 'Tunnel'], [-130, -290, 27, 'First Zig'], [-520, -440, 27, 'Second Zig'], [-130, -520, 27, 'Third Zig'], [-520, -690, 48, 'Icefall'], [-330, -870, 85, 'Summit Hut'], [20, -830, 115, 'Ridge'], [150, -560, 75, 'Avalanche'], [430, -520, 72, 'Moraine'], [540, -760, 78, 'Cable Car'], [830, -690, 95, 'Meltwater'], [780, -350, 150, 'Valley'], [840, 0, 60, 'Village']],
     elevation: [[0, 0], [0.08, 1], [0.15, 9], [0.24, 24], [0.33, 39], [0.42, 53], [0.49, 60], [0.56, 55], [0.63, 42], [0.71, 34], [0.79, 24], [0.87, 10], [0.94, 2]],
   },
   {
-    id: 'maple', name: 'Maple Hollow', km: 3.7, par: 72.3, about: 'Flowing curves through autumn woods', theme: 'autumn', ...LONG, turn: 60, halfWidth: 6.4, straightHalfWidth: 7.4,
+    id: 'maple', name: 'Maple Hollow', km: 3.7, len: 3742, par: 72.3, about: 'Flowing curves through autumn woods', theme: 'autumn', ...LONG, turn: 60, halfWidth: 6.4, straightHalfWidth: 7.4,
     corners: [[-420, 0, 82, 'Woodpile'], [-530, -220, 100, 'Acorn'], [-360, -420, 90, 'Leaf Fall'], [-500, -620, 82, 'Sugar Shack'], [-220, -730, 105, 'Amber'], [0, -560, 90, 'Hollow'], [-50, -340, 62, 'Millpond'], [200, -270, 78, 'Stone Bridge'], [390, -450, 88, 'Russet'], [640, -420, 88, 'Orchard'], [780, -200, 80, 'Barn'], [720, 0, 62, 'Lantern']],
     elevation: [[0, 0], [0.1, 3], [0.2, 11], [0.3, 7], [0.4, 14], [0.5, 19], [0.58, 11], [0.66, 6], [0.75, 13], [0.85, 9], [0.94, 1.5]],
   },
   {
-    id: 'palma', name: 'Tanjung Palma', km: 4.6, par: 102.8, about: 'Tight and twisty on a tropical island', theme: 'tropic', ...LONG, flip: true, turn: -20, sea: { at: [85, 170], level: -0.5 }, halfWidth: 6.1, straightHalfWidth: 7.4,
+    id: 'palma', name: 'Tanjung Palma', km: 4.6, len: 4596, par: 102.8, about: 'Tight and twisty on a tropical island', theme: 'tropic', ...LONG, flip: true, turn: -20, sea: { at: [85, 170], level: -0.5 }, halfWidth: 6.1, straightHalfWidth: 7.4,
     corners: [[-370, 0, 38, 'Jetty'], [-330, -170, 50, 'Coconut'], [-540, -240, 52, 'Lagoon'], [-620, -450, 66, 'Mangrove'], [-420, -590, 66, 'Sampan'], [-450, -800, 54, 'Reef'], [-160, -850, 62, 'Monsoon'], [-90, -630, 48, 'Kelong'], [130, -580, 56, 'Hibiscus'], [180, -800, 58, 'Hornbill'], [450, -830, 90, 'Surf'], [650, -620, 76, 'Turtle Bay'], [440, -440, 58, 'Rambutan'], [570, -250, 56, 'Kampung'], [840, -310, 62, 'Lighthouse'], [830, 0, 66, 'Palm Row']],
     elevation: [[0, 3], [0.1, 3], [0.2, 8], [0.3, 13], [0.4, 9], [0.5, 15], [0.6, 11], [0.7, 6], [0.8, 10], [0.9, 5], [0.96, 3]],
   },
   {
-    id: 'cinder', name: 'Cinder Cone', km: 3.6, par: 86.8, about: 'Short and busy on black lava', theme: 'volcano', ...SHORT, turn: 45, cone: [-900, -1500], halfWidth: 6, straightHalfWidth: 7.2,
+    id: 'cinder', name: 'Cinder Cone', km: 3.6, len: 3646, par: 86.8, about: 'Short and busy on black lava', theme: 'volcano', ...SHORT, turn: 45, cone: [-900, -1500], halfWidth: 6, straightHalfWidth: 7.2,
     corners: [[-330, 0, 34, 'Vent'], [-400, -190, 55, 'Ash'], [-240, -320, 44, 'Pumice'], [-430, -460, 48, 'Lava Tube'], [-330, -650, 58, 'Caldera'], [-90, -570, 42, 'Magma'], [-10, -350, 46, 'Basalt'], [190, -400, 50, 'Fissure'], [200, -620, 44, 'Sulfur'], [420, -660, 62, 'Obsidian'], [520, -460, 40, 'Geyser'], [400, -290, 44, 'Tremor'], [650, -200, 52, 'Ember'], [640, 0, 46, 'Crater']],
     elevation: [[0, 0], [0.1, 3], [0.2, 11], [0.3, 21], [0.4, 29], [0.5, 22], [0.6, 14], [0.68, 20], [0.76, 24], [0.84, 13], [0.92, 4]],
   },
   {
-    id: 'harbour', name: 'Harbour City', km: 4.1, par: 106.3, about: 'Walls on both sides and square corners', theme: 'city', ...SHORT, turn: -12, sea: { dir: [0, 1], at: [62, 70], level: -0.8 }, halfWidth: 6.3, straightHalfWidth: 7.2,
+    id: 'harbour', name: 'Harbour City', km: 4.1, len: 4091, par: 106.3, about: 'Walls on both sides and square corners', theme: 'city', ...SHORT, turn: -12, sea: { dir: [0, 1], at: [62, 70], level: -0.8 }, halfWidth: 6.3, straightHalfWidth: 7.2,
     corners: [[-320, 0, 24, 'Customs'], [-310, -190, 24, 'Tram Stop'], [-520, -200, 24, 'Market'], [-530, -450, 30, 'Library'], [-270, -460, 22, 'Theatre'], [-260, -670, 26, 'Cathedral'], [90, -680, 26, 'Arcade'], [100, -470, 22, 'Post Office'], [310, -470, 24, 'Embassy'], [330, -700, 28, 'Grand Hotel'], [640, -690, 34, 'Boulevard'], [690, -400, 70, 'Ferry'], [540, -200, 40, 'Warehouse'], [690, -150, 40, 'Crane'], [680, 0, 26, 'Dock Gate']],
     elevation: [[0, 2], [0.15, 2.5], [0.3, 6], [0.45, 9], [0.6, 7], [0.75, 4], [0.9, 2.2]], bar: 9, run: 3.5, street: true, thirst: 1.1,
   },
   {
-    id: 'lowfield', name: 'Lowfield', km: 5.1, par: 82.5, about: 'Flat out between the wind turbines', theme: 'plain', ...LONG, turn: 80, halfWidth: 7.1, straightHalfWidth: 7.8,
+    id: 'lowfield', name: 'Lowfield', km: 5.1, len: 5087, par: 82.5, about: 'Flat out between the wind turbines', theme: 'plain', ...LONG, turn: 80, halfWidth: 7.1, straightHalfWidth: 7.8,
     corners: [[-760, 0, 95, 'Windmill'], [-890, -440, 330, 'Barley'], [-640, -780, 125, 'Haystack'], [-190, -790, 58, 'Ditch In'], [-90, -890, 58, 'Ditch Out'], [420, -910, 260, 'Tulip'], [880, -720, 130, 'Silo'], [760, -420, 125, 'Tractor'], [1120, -260, 110, 'Dyke'], [1080, 0, 78, 'Farm Gate']],
     elevation: [[0, 0], [0.2, 1.5], [0.4, 3], [0.6, 2], [0.8, 3.5], [0.92, 1]],
   },
   {
-    id: 'highmoor', name: 'Highmoor', km: 4.8, par: 89.5, about: 'Blind crests over open moorland', theme: 'moor', ...LONG, flip: true, turn: -50, halfWidth: 6.3, straightHalfWidth: 7.4,
+    id: 'highmoor', name: 'Highmoor', km: 4.8, len: 4763, par: 89.5, about: 'Blind crests over open moorland', theme: 'moor', ...LONG, flip: true, turn: -50, halfWidth: 6.3, straightHalfWidth: 7.4,
     corners: [[-450, 0, 105, 'Curlew'], [-610, -230, 125, 'Heather'], [-430, -450, 100, 'Cairn'], [-650, -660, 105, 'Tor'], [-460, -900, 95, 'Bracken'], [-110, -840, 150, 'Standing Stones'], [70, -610, 88, 'Peat'], [350, -690, 110, 'Skyline'], [460, -920, 80, 'Shepherd'], [760, -850, 92, 'Grouse'], [770, -550, 135, 'Beck'], [590, -340, 84, 'Drystone'], [860, -230, 84, 'Lodge'], [850, 0, 62, 'Moor Gate']],
     elevation: [[0, 0], [0.08, 2], [0.15, 13], [0.21, 7], [0.28, 20], [0.35, 13], [0.42, 27], [0.5, 19], [0.57, 29], [0.64, 17], [0.72, 23], [0.8, 11], [0.87, 15], [0.94, 2]],
   },
   {
-    id: 'starling', name: 'Starling Park', km: 3.2, par: 57.5, about: 'A small stadium with quick laps', theme: 'stadium', ...SHORT, turn: 0, halfWidth: 6.8, straightHalfWidth: 7.8,
+    id: 'starling', name: 'Starling Park', km: 3.2, len: 3244, par: 57.5, about: 'A small stadium with quick laps', theme: 'stadium', ...SHORT, turn: 0, halfWidth: 6.8, straightHalfWidth: 7.8,
     corners: [[-420, 0, 120, 'North Bank'], [-560, -330, 130, 'Drum'], [-300, -560, 105, 'Scoreboard'], [-60, -330, 42, 'Dugout'], [150, -520, 46, 'Paddock'], [420, -600, 110, 'East Bank'], [680, -380, 130, 'Floodlight'], [660, 0, 105, 'Home Stand']],
     elevation: [[0, 0], [0.15, 1], [0.3, 4], [0.45, 7], [0.55, 4], [0.7, 6], [0.85, 2]],
   },
@@ -116,7 +116,7 @@ const more = [
  * 24 cars and the pit entry of this game have to fit on the straight.
  */
 const SEPANG = {
-  id: 'sepang', name: 'Sepang International Circuit', km: 5.5, par: 124.0, about: 'The real one: two long straights and 15 corners', theme: 'sepang', fest: true, run: 14, straight: [-318, 515], start: [80, -81],
+  id: 'sepang', name: 'Sepang International Circuit', km: 5.5, len: 5503, par: 124.0, about: 'The real one: two long straights and 15 corners', theme: 'sepang', fest: true, run: 14, straight: [-318, 515], start: [80, -81],
   pit: { from: -300, laneFrom: -240, laneTo: 190, to: 268, offset: 20, wallOffset: 12.5, speed: 80 / 3.6, gap: 14 }, queue: [112, 8.4], stands: [4395, 4503, 4611, 4719, 4827, 4935].map((s) => [s, 1, 98, 14, 7]), more: true, halfWidth: 7.6, straightHalfWidth: 8.6,
   corners: [[-506, -34], [-520, -35], [-532, -41], [-541, -50], [-546, -63], [-546, -77], [-541, -91], [-530, -102], [-514, -107], [-495, -103], [-461, -91], [-450, -93], [-440, -102], [-437, -114], [-440, -129], [-450, -145], [-474, -174], [-483, -191], [-490, -212], [-493, -233], [-493, -256], [-487, -314], [-478, -341], [-464, -369], [-449, -387], [-427, -407], [-404, -423], [-380, -432], [-242, -476], [-139, -517], [-71, -547], [-26, -567], [-11, -573], [0, -573], [10, -566], [14, -554], [33, -447], [45, -392], [61, -326], [73, -300], [86, -282], [110, -263], [132, -251], [155, -245], [177, -244], [203, -248], [229, -258], [247, -272], [283, -310], [301, -321], [329, -330], [352, -331], [376, -328], [395, -320], [411, -307], [613, -77], [614, -66], [610, -53], [575, 24], [565, 31], [553, 34], [369, 45], [196, 65], [101, 81], [92, 88], [89, 100], [97, 114], [165, 151], [179, 166], [190, 188], [195, 211], [194, 244], [190, 271], [184, 298], [168, 332], [143, 367], [130, 376], [118, 378], [103, 375], [92, 368], [-119, 194], [-134, 188], [-153, 187], [-174, 192], [-251, 232], [-271, 238], [-296, 242], [-317, 241], [-357, 234], [-384, 223], [-402, 209], [-426, 178], [-434, 154], [-435, 140], [-425, 124], [-404, 115], [433, -39], [445, -49], [454, -69], [449, -86], [434, -102], [409, -106]].map(([x, z]) => ({ x, z, r: 400 })),
   elevation: [[0, 0], [0.09, 0], [0.13, -3.5], [0.18, -2.5], [0.24, 4], [0.29, 8], [0.35, 3.5], [0.42, 2], [0.5, -1], [0.56, 0], [0.6, 7], [0.65, 9.5], [0.71, 5], [0.77, 7], [0.82, 3.5], [0.9, 2], [0.96, 0.5]],
