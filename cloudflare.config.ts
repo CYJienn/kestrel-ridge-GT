@@ -2,7 +2,7 @@ import { bindings, defineConfig, exports } from 'cf/config';
 
 export default defineConfig({
   worker: {
-    // The first part of the address: https://kestrel-ridge-gt.<your-subdomain>.workers.dev
+    // The first part of the address. The whole address stays out of this repository, because everyone who has it can use up the free limit.
     name: 'kestrel-ridge-gt',
     compatibilityDate: '2026-12-01',
     entrypoint: './server/index.js',
