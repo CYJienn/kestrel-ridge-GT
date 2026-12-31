@@ -8,9 +8,10 @@ import { Track } from './sim/track.js';
 import { circuitById, CIRCUITS } from './sim/circuit.js';
 import { Race, DT } from './sim/race.js';
 import { clamp } from './sim/math.js';
-import { noiseTexture } from './render/textures.js';
+import { loadPictures, noiseTexture } from './render/textures.js';
 import { createSky, loadPhotoSky } from './render/sky.js';
 import { buildWorld } from './render/world.js';
+import { CROWD } from './render/venue.js';
 import { lookOf } from './render/themes.js';
 import { Podium } from './render/podium.js';
 import { CarFleet, buildCockpit } from './render/car.js';
@@ -67,18 +68,18 @@ class Game {
     this.linked = await this.askRoom(); const id = this.linked?.info?.track, { cny } = this.linked?.info?.settings ?? this.s; if (this.linked?.info) this.env = { weather: this.linked.info.settings.weather, time: this.linked.info.settings.time };
     await say('Surveying the circuit'); this.track = this.survey(CIRCUITS.some((c) => c.id === id) ? id : this.s.track, cny); this.noise = noiseTexture();
     const maps = bakeMaps(R, Q); WATER.uFine.value = maps.fine; WATER.uMacro.value = maps.macro; WATER.uCaustic.value = maps.caustic;
-    await say('Loading the car and sky'); [this.model, this.photo] = await Promise.all([loadCarModel(Q), loadPhotoSky()]);
+    await say('Loading the car and sky'); [this.model, this.photo] = await Promise.all([loadCarModel(Q), loadPhotoSky(), loadPictures()]);
     await say('Setting the light'); this.setSky();
     await say('Planting trees and building stands'); this.world = buildWorld(R, this.scene, this.track, this.noise, Q);
     await say('Rolling out the cars'); this.mirror = Q === 'low' ? null : new Reflections(R, this.scene, { size: Q === 'high' ? 256 : 128, faces: Q === 'high' ? 2 : 1 }); this.road = Q === 'low' ? null : new RoadMirror(R, this.scene, Q === 'high' ? 0.5 : 0.35); this.rain = new Rain(this.scene, { low: 2600, medium: 4200, high: 6000 }[Q]); this.fire = new Flames(this.scene, this.noise); this.rig = new CameraRig(this.track); this.fx = new Effects(this.scene, this.track); this.fx.light = this.sky.preset.lit ?? 1;
-    this.cockpit = buildCockpit(); this.sound = new Sound(); this.sound.volume = this.s.volume; this.input = new Input(); this.touch = new Touch(this.input, () => this.s.steer); this.rear = new RearView(R, this.scene, Q); this.hud = new Hud(); this.hud.setTrack(this.track);
+    this.cockpit = buildCockpit(); this.sound = new Sound(); this.sound.volume = this.s.volume; this.sound.place(this.world.stands, this.track.fest); this.input = new Input(); this.touch = new Touch(this.input, () => this.s.steer); this.rear = new RearView(R, this.scene, Q); this.hud = new Hud(); this.hud.setTrack(this.track);
     document.getElementById('ask').addEventListener('click', (e) => { const b = e.target.closest('[data-ask]'); if (!b) return; b.blur(); if (b.dataset.ask === 'yes') this.yes(); else this.freeOver(); });
     document.getElementById('watch').addEventListener('click', (e) => { const b = e.target.closest('[data-step]'); if (b) { this.stepTo = +b.dataset.step; b.blur(); } else if (e.target.closest('.now')) this.enough = true; });
     this.screens = new GameScreens(this.s, { go: (k) => this.go(k), resume: () => this.resume(), quit: () => this.leaveRoom(), telemetry: () => this.exportTelemetry(), setting: (k) => this.changed(k), bindWheel: (say2, stop) => this.input.bind(say2, stop) }, this.input.map);
 
     const samples = { low: 0, medium: 2, high: 4 }[Q], rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples });
     this.comp = new EffectComposer(R, rt); this.comp.addPass(new RenderPass(this.scene, this.rig.cam)); if (Q !== 'low') this.comp.addPass((this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.2, 0.55, 1.35)));
-    this.comp.addPass((this.grade = new ShaderPass(GRADE))); this.comp.addPass(new OutputPass());
+    this.comp.addPass((this.grade = new ShaderPass(GRADE))); this.comp.addPass(new OutputPass()); this.shine();
     addEventListener('resize', () => this.resize()); this.resize();
     document.addEventListener('visibilitychange', () => {
       if (this.net && !this.solo) this.net.send({ t: 'away', on: document.hidden }); else if (document.hidden) this.pause();
@@ -92,10 +93,13 @@ class Game {
 
   setSky() {
     if (this.sky) { this.scene.remove(this.sky.dome, this.sky.sun, this.sky.sun.target); this.sky.sun.shadow.map?.dispose(); this.sky.sun.dispose(); this.sky.dispose(); }
-    this.sky = createSky(this.renderer, this.scene, this.env.time, this.noise, this.photo, RAIN[this.env.weather] ?? 0, lookOf(this.track).haze); const m = { low: 1024, medium: 2048, high: 4096 }[this.s.quality]; this.sky.sun.shadow.mapSize.set(m, m); this.sky.sun.shadow.bias = -0.00006; this.sky.sun.shadow.normalBias = 0.02;
+    const time = this.track.def.night ? 'night' : this.env.time; this.sky = createSky(this.renderer, this.scene, time, this.noise, this.photo, RAIN[this.env.weather] ?? 0, lookOf(this.track).haze); const m = { low: 1024, medium: 2048, high: 4096 }[this.s.quality]; this.sky.sun.shadow.mapSize.set(m, m); this.sky.sun.shadow.bias = -0.00006; this.sky.sun.shadow.normalBias = 0.02;
     const P = this.sky.preset, sc = P.env * 0.5; WATER.uRain.value = RAIN[this.env.weather] ?? 0; WATER.uSunW.value.copy(this.sky.dir); WATER.uSunC.value.setRGB(...P.sun).multiplyScalar(P.power); WATER.uSkyC.value.setRGB(...P.horizon.map((v, i) => (v + P.zenith[i]) * sc));
-    this.renderer.toneMappingExposure = this.sky.preset.exposure; this.head = this.env.time === 'midday' ? 0 : 1; if (this.fx) this.fx.light = { midday: 1, golden: 0.72, overcast: 0.62 }[this.env.time];
+    this.renderer.toneMappingExposure = this.sky.preset.exposure; this.head = time === 'midday' ? 0 : 1; if (this.fx) this.fx.light = { midday: 1, golden: 0.72, overcast: 0.62, night: 0.6 }[time]; this.shine();
   }
+
+  /** Lamps in the dark shine more than anything does by day. */
+  shine() { if (this.bloom) { const n = !!this.track.def.night; this.bloom.strength = n ? 0.42 : 0.2; this.bloom.radius = n ? 0.7 : 0.55; this.bloom.threshold = n ? 1.05 : 1.35; } }
 
   // --- Maps ------------------------------------------------------------------
 
@@ -105,7 +109,7 @@ class Game {
   /** Another map, right now. Everything stands still while it is built, one to a few seconds. The next thing to do is a new race on it. */
   needTrack(id, cny = 0) {
     if (this.shows(id, cny)) return false; clearTimeout(this.wantT); this.wanted = null; this.podium?.dispose(); this.podium = null; this.replay = null;
-    this.world.dispose(); this.track = this.survey(id, cny); this.world = buildWorld(this.renderer, this.scene, this.track, this.noise, this.s.quality);
+    this.world.dispose(); this.track = this.survey(id, cny); this.world = buildWorld(this.renderer, this.scene, this.track, this.noise, this.s.quality); this.sound.place(this.world.stands, this.track.fest);
     this.fx.setTrack(this.track); this.rig.setTrack(this.track); this.hud.setTrack(this.track); this.setSky(); this.fresh = true; return true;
   }
   /** Another map, with a word about it on the screen first. `then` runs when it is there, also if it already was. */
@@ -411,6 +415,7 @@ class Game {
       else if (e.type === 'pit' && mine) H.note('Fuel and tires: hold still', '', 5000); else if (e.type === 'pitdone' && mine) H.note('Go. Pit limiter is on until the exit.', 'good');
       else if (e.type === 'finish' && mine) { H.note(warm ? 'Practice is over. Now the others finish theirs' : quali ? `Qualifying lap ${fmt(me.total)}${me.penalty ? `, with ${me.penalty} s of penalties` : ''}` : `Finished P${me.pos}`, me.pos === 1 ? 'best' : 'good', 4000); this.finishT = 0; this.race.autopilot(me, { ...me.ai, skill: 0.8 }); }
       else if (e.type === 'finish' && !e.entry.bot) this.finished(e.entry);
+      if (e.type === 'finish' && this.race.opt.mode === 'race' && !this.race.opt.warm && e.entry.pos === 1) this.sound.winner();
     }
   }
 
@@ -435,6 +440,11 @@ class Game {
     if (!P || n.y < 0.7 || P.p.distanceToSquared(p) > 400) return (this.plane = { p, n: n.y < 0.7 ? new THREE.Vector3(0, 1, 0) : n }); P.n.lerp(n, 0.2).normalize(); const gap = p.clone().sub(P.p).dot(P.n); P.p.copy(p).addScaledVector(P.n, -gap * 0.35); return P;
   }
 
+  /** The fans watch the four cars nearest to the camera. A fast one, or one that has just won, gets them on their feet. */
+  showOff(cam) {
+    const show = CROWD.uShow.value, near = this.race.entries.filter((e) => !e.gone && !e.absent).map((e) => ({ e, d: Math.hypot(e.car.x - cam.position.x, e.car.z - cam.position.z) })).sort((a, b) => a.d - b.d); for (let i = 0; i < 4; i++) { const q = near[i]?.e; if (q) show[i].set(q.car.x, q.car.z, this.podium ? 1 : clamp(q.car.speed / 22, 0, 1) * (q.player ? 1 : 0.8)); else show[i].z = 0; }
+  }
+
   /** Where the names of the other players go on the screen. */
   nameTags(entry, cam) {
     cam.updateMatrixWorld(); const out = [], v = new THREE.Vector3();
@@ -449,7 +459,7 @@ class Game {
     const inside = view === 'cockpit'; this.fleet.update(clamp(this.acc / DT, 0, 1), { cockpit: inside ? entry : null, head: this.head, cam: this.rig.cam.position, solid: entry }); const c = this.fleet.cars.find((q) => q.e === entry), car = entry.car;
     if (this.cockpit.parent !== c.root) c.root.add(this.cockpit); this.cockpit.visible = inside; const delta = menu ? null : this.delta(); if (inside) this.cockpit.userData.update(car, car.steer, this.t, { lap: Math.max(1, me.lap), delta });
     if (this.podium) { this.podium.look(this.rig.cam); this.rig.first = true; } else if (this.state !== 'paused') this.rig.update(dt, car, c.pos, c.quat, view, this.state === 'drive' && this.input.on('back')); const beside = play || (this.podium && this.final); if (beside || this.rig.cam.view?.enabled) this.aside(beside);
-    const cam = this.rig.cam, fwd = new THREE.Vector3(); cam.getWorldDirection(fwd); fwd.y = 0; fwd.normalize(); const size = view === 'tv' ? 60 : 46; this.sky.follow((tv ? c.pos.clone() : cam.position.clone().addScaledVector(fwd, size * 0.78)), size); this.sky.mat.uniforms.uTime.value = this.t; this.world.update(cam.position, this.t);
+    const cam = this.rig.cam, fwd = new THREE.Vector3(); cam.getWorldDirection(fwd); fwd.y = 0; fwd.normalize(); const size = view === 'tv' ? 60 : 46; this.sky.follow((tv ? c.pos.clone() : cam.position.clone().addScaledVector(fwd, size * 0.78)), size); this.sky.mat.uniforms.uTime.value = this.t; this.showOff(cam); this.world.update(cam.position, this.t); if (this.state === 'drive' || play || this.podium) for (const p of this.world.bangs) this.sound.firework(p, cam); this.world.bangs.length = 0; if (this.state === 'drive' && !this.gridUp && race.running && race.opt.mode === 'race') this.sound.festival(dt);
     this.fx.line.visible = !tv && this.s.line; this.fx.lineU.uS.value = car.proj.s; this.fx.lineU.uV.value = car.vf;
     this.grade.uniforms.uBlur.value = tv ? 0 : clamp((car.speed - 30) / 60, 0, 1) * (inside ? 0.022 : 0.05); this.grade.uniforms.uTime.value = this.t % 10;
     if (this.state === 'drive' && !this.gridUp) { if (!race.running) { if (race.lights !== this.litN) { if (race.lights) this.sound.beep(520); this.world.setLights(race.lights); } this.litN = race.lights; this.hud.lights(race.lights, true); } this.hud.update(race, now, { delta }); if (race.opt.net) this.hud.tags(this.nameTags(entry, cam)); if (this.debug) this.hud.debug(car, this.fps); }

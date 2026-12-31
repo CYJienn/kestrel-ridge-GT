@@ -5,6 +5,16 @@ export const SURF = { ROAD: 0, CURB: 1, GRASS: 2, GRAVEL: 3, RUNOFF: 4, PIT: 5 }
 
 const mod = (a, n) => ((a % n) + n) % n;
 
+/** How far a point is inside a polygon, in metres. Outside it is negative. */
+function inside(area, x, z) {
+  let d = Infinity, on = false;
+  for (let i = 0, j = area.length - 1; i < area.length; j = i++) {
+    const [ax, az] = area[i], [bx, bz] = area[j], ex = bx - ax, ez = bz - az, t = clamp(((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez), 0, 1); d = Math.min(d, Math.hypot(ax + ex * t - x, az + ez * t - z));
+    if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) on = !on;
+  }
+  return on ? d : -d;
+}
+
 /** Turn a polygon with corner radii into a dense closed polyline of straights and arcs. */
 function filletPolygon(corners, start) {
   const n = corners.length, pts = [];
@@ -250,7 +260,7 @@ export class Track {
     }
     const S = this.def.sea;
     if (S) { // the land runs out into the sea, on one side or all around
-      const u = (S.dir ? (x - this.def.start[0]) * S.dir[0] + (z - this.def.start[1]) * S.dir[1] : dist) + (S.at[1] - S.at[0] > 20 ? (fbm(x / 170 + 2, z / 170 + 6, 3) - 0.5) * 70 : 0);
+      const u = S.area ? inside(S.area, x, z) : (S.dir ? (x - this.def.start[0]) * S.dir[0] + (z - this.def.start[1]) * S.dir[1] : dist) + (S.at[1] - S.at[0] > 20 ? (fbm(x / 170 + 2, z / 170 + 6, 3) - 0.5) * 70 : 0);
       h = lerp(h, S.level - 14, smooth(S.at[0], S.at[1], u) * smooth(35, 70, dist));
     }
     return { h, dist };

@@ -42,7 +42,7 @@ test('qualifying starts behind the line on every map, also where the straight is
   }
 });
 
-const T = all.find(([c]) => c.id === 'starling')[1], names = (n) => Array.from({ length: n }, (_, i) => ({ name: `C${i}`, code: `C${i}`, num: i + 1, bot: i > 0, player: i === 0 }));
+const T = all.find(([c]) => c.id === 'maple')[1], names = (n) => Array.from({ length: n }, (_, i) => ({ name: `C${i}`, code: `C${i}`, num: i + 1, bot: i > 0, player: i === 0 }));
 test('the car of a player who is away stands still as a ghost, and drives on from there', () => {
   const r = new Race(T, { mode: 'race', laps: 2, seed: 4, net: true, goAt: 2, grid: names(4) }), [me] = r.entries; r.autopilot(me); let hits = 0; const run = (s) => { for (let i = 0; i < s * 120; i++) { r.step(DT); for (const e of r.drain()) if (e.type === 'hit' && (e.car === me.car || e.other === me.car)) hits++; } };
   run(30); const lap = me.lap, moved = me.progress; r.park(me); assert.equal(me.driver, null); run(1); const { x, z } = me.car, { lapT } = me; assert.ok(me.car.out, 'nobody can hit it'); assert.equal(me.car.speed, 0); hits = 0; run(60); assert.deepEqual([me.car.x, me.car.z, me.lap], [x, z, lap]); assert.equal(hits, 0); assert.ok(Math.abs(me.progress - moved) < 1); assert.ok(me.lapT > lapT + 59, 'the clock goes on');
@@ -63,8 +63,18 @@ test('practice laps: as many as asked for, without penalties', () => {
 });
 
 test('Sepang is laid out like the real circuit, and Chinese New Year is a choice of its own', () => {
-  const [c, S] = all.find(([q]) => q.id === 'sepang'); assert.ok(Math.abs(S.L - 5543) < 60, `${S.L} m, the real one has 5543`); let turned = 0; for (let i = 0; i < S.n; i++) turned += S.k[i] * S.ds; assert.ok(Math.abs(Math.abs(turned) - 2 * Math.PI) < 0.1); assert.ok(c.fest); assert.equal(CIRCUITS.filter((q) => q.fest).length, 1);
+  const [c, S] = all.find(([q]) => q.id === 'sepang'); assert.ok(Math.abs(S.L - 5543) < 60, `${S.L} m, the real one has 5543`); let turned = 0; for (let i = 0; i < S.n; i++) turned += S.k[i] * S.ds; assert.ok(Math.abs(Math.abs(turned) - 2 * Math.PI) < 0.1); assert.ok(c.fest); assert.deepEqual(CIRCUITS.filter((q) => q.fest).map((q) => q.id), ['sepang', 'marina']);
   assert.equal(ROOM_DEFAULTS.cny, 0, 'off until someone wants it'); for (const [given, kept] of [[1, 1], [0, 0], [7, 1], ['yes', 0], [undefined, 0]]) assert.equal(cleanSettings({ track: 'sepang', cny: given }).cny, kept, String(given));
+});
+
+test('Marina Bay is laid out like the real circuit, runs anticlockwise and is always dark', () => {
+  const [c, S] = all.find(([q]) => q.id === 'marina'); assert.ok(Math.abs(S.L - 4927) < 60, `${S.L} m, the real one has 4927`); let turned = 0; for (let i = 0; i < S.n; i++) turned += S.k[i] * S.ds; assert.ok(Math.abs(turned - 2 * Math.PI) < 0.1); assert.ok(c.night && c.street);
+  assert.ok(S.terrainHeight(120, 330) < c.sea.level - 3, 'water in the bay'); for (let i = 0; i < S.n; i += 10) assert.ok(S.wildHeight(S.px[i], S.pz[i]).h > c.sea.level + 1, `the road is dry at ${i}`); assert.equal(circuitById('starling').id, 'kestrel', 'a saved choice of the map that is gone');
+});
+
+test('no grandstand reaches onto the road', () => {
+  const mod = (a, n) => ((a % n) + n) % n;
+  for (const [c, T] of all) for (const [s, side, L, rows, gap = 7] of c.stands ?? []) { const i = Math.floor(mod(s, T.L) / T.ds) % T.n, bar = side > 0 ? T.barL[i] : T.barR[i], o = T.worldAt(mod(s, T.L), 0); for (let a = -L / 2 - 1; a <= L / 2 + 1; a += 4) for (const q of [-0.8, rows / 2, rows * 0.95 + 3]) { const d = side * (bar + gap + q), p = {}; T.project(o.x + Math.cos(o.yaw) * d + Math.sin(o.yaw) * a, o.z - Math.sin(o.yaw) * d + Math.cos(o.yaw) * a, -1, p); assert.ok(Math.abs(p.d) > (p.d > 0 ? T.barL[p.i] : T.barR[p.i]) + 0.5, `${c.id}, the stand at ${s}`); } }
 });
 
 test('a race by distance: whole laps, rounded up, on every map', () => {

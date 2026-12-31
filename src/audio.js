@@ -27,7 +27,7 @@ class Engine extends AudioWorkletProcessor {
 registerProcessor('engine', Engine);`;
 
 export class Sound {
-  constructor() { this.ready = false; this.volume = 0.7; }
+  constructor() { this.ready = false; this.volume = 0.7; this.clips = {}; this.stands = []; this.fest = false; this.wait = 30; }
 
   async start() {
     if (this.ctx) { this.ctx.resume(); return; }
@@ -42,9 +42,9 @@ export class Sound {
     const len = C.sampleRate * 2, buf = C.createBuffer(1, len, C.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1; this.noise = buf;
     const layer = (type, f, q) => { const s = C.createBufferSource(); s.buffer = buf; s.loop = true; const b = C.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; const g = C.createGain(); g.gain.value = 0; s.connect(b).connect(g).connect(this.master); s.start(0, Math.random()); return { b, g }; };
     this.skid = layer('bandpass', 1050, 5); this.skid2 = layer('bandpass', 1720, 9); this.wind = layer('lowpass', 500, 0.4); this.rough = layer('lowpass', 150, 1); this.spray = layer('highpass', 3200, 0.3);
-    this.crowd = layer('bandpass', 950, 0.6); this.crowd2 = layer('bandpass', 2100, 0.9); this.cheerT = 0; this.cheerV = 0;
+    const f = C.createBiquadFilter(), g = C.createGain(), p = C.createStereoPanner(); f.type = 'lowpass'; f.frequency.value = 6000; g.gain.value = 0; f.connect(g).connect(p).connect(this.master); this.crowd = { f, g, p }; this.cheerT = 0; this.cheerV = 0;
     this.whine = C.createOscillator(); this.whine.type = 'triangle'; this.whineG = C.createGain(); this.whineG.gain.value = 0; this.whine.connect(this.whineG).connect(this.master); this.whine.start();
-    this.ready = true;
+    this.ready = true; this.load();
   }
 
   burst(freq, dur, vol, type = 'lowpass') {
@@ -54,21 +54,36 @@ export class Sound {
   beep(f, dur = 0.12, vol = 0.12) { if (!this.ready) return; const C = this.ctx, o = C.createOscillator(), g = C.createGain(); o.frequency.value = f; g.gain.setValueAtTime(vol, C.currentTime); g.gain.setTargetAtTime(0, C.currentTime + dur, 0.03); o.connect(g).connect(this.master); o.start(); o.stop(C.currentTime + dur + 0.2); }
   impact(v) { this.burst(420, 0.32, clamp(v / 9, 0.1, 1.1)); this.burst(2400, 0.12, clamp(v / 22, 0.03, 0.4), 'bandpass'); }
 
-  /** The grandstands: louder at once, then dying down over `s` seconds. */
+  /** The fans everywhere: louder at once, then dying down over `s` seconds. */
   cheer(v = 1, s = 4) { if (!this.ready) return; this.cheerV = Math.max(this.cheerV, v); this.cheerT = Math.max(this.cheerT, s); }
-  /** Lion dance drums, cymbals and firecrackers, and a tune in five notes. */
-  drums() {
-    const C = this.ctx, t0 = C.currentTime + 0.3, beat = 0.19, later = (at, f) => setTimeout(f, (0.3 + at) * 1000);
-    const boom = (at, v) => { const o = C.createOscillator(), g = C.createGain(), t = t0 + at; o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(58, t + 0.16); g.gain.setValueAtTime(0.75 * v, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.34); o.connect(g).connect(this.master); o.start(t); o.stop(t + 0.4); later(at, () => this.burst(300, 0.07, 0.35 * v)); };
-    const clash = (at, v) => later(at, () => { this.burst(6200, 0.32, 0.17 * v, 'highpass'); this.burst(3400, 0.2, 0.12 * v, 'bandpass'); });
-    const pluck = (hz, at, len) => { for (const [k, v] of [[1, 0.13], [2, 0.05], [3.01, 0.02]]) { const o = C.createOscillator(), g = C.createGain(), t = t0 + at; o.type = 'triangle'; o.frequency.value = hz * k; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0008, t + len); o.connect(g).connect(this.master); o.start(t); o.stop(t + len + 0.05); } };
-    for (let bar = 0; bar < 7; bar++) { const b = bar * 8 * beat; for (const [k, v] of bar % 2 ? [[0, 1], [1, 0.5], [2, 0.8], [3, 0.5], [4, 1], [5, 0.6], [6, 0.9], [7, 0.7]] : [[0, 1], [2, 0.7], [3, 0.7], [4, 1], [6, 0.9]]) boom(b + k * beat, v); for (const k of bar % 2 ? [0, 2, 4, 6, 7] : [0, 4, 6]) clash(b + k * beat, k ? 0.7 : 1); }
-    const N = { c: 523.25, d: 587.33, e: 659.25, g: 783.99, a: 880, C: 1046.5 }; [...'e.g.a.gae.d.e...g.a.C.aga.g.e...d.e.g.ede.g.a...C.a.g.age.d.c...'].forEach((n, k) => { if (N[n] && k * beat < 10.4) pluck(N[n], k * beat, 0.55); });
-    for (let k = 0; k < 46; k++) later(4.4 + k * 0.055 + Math.random() * 0.05, () => this.burst(900 + Math.random() * 2600, 0.05, 0.1 + Math.random() * 0.22, 'bandpass')); this.cheer(0.5, 3); later(4.1, () => this.cheer(1, 9));
+  /** The recordings. The ones for the Chinese New Year are only fetched on a festive map. */
+  async load() {
+    if (!this.ready) return; const get = async (name) => { if (this.clips[name] !== undefined) return; this.clips[name] = null; try { const r = await fetch(`/sound/${name}.mp3`); if (!r.ok) throw new Error(r.status); this.clips[name] = await this.ctx.decodeAudioData(await r.arrayBuffer()); } catch (e) { console.warn('No sound', name, e); delete this.clips[name]; } };
+    await Promise.all(['cheer', ...(this.fest ? ['fireworks', 'lion-drums', 'new-year-end', 'new-year-short'] : [])].map(get));
+    if (!this.fans && this.clips.cheer) { const s = this.ctx.createBufferSource(); s.buffer = this.clips.cheer; s.loop = true; s.connect(this.crowd.f); s.start(0, Math.random() * s.buffer.duration); this.fans = s; }
+  }
+  /** Another map: where its grandstands are, and whether it is dressed for the New Year. */
+  place(stands, fest) { this.stands = stands ?? []; this.fest = fest; this.wait = 25 + Math.random() * 15; if (!fest) this.hush(); this.load(); }
+
+  /** Play a piece of music. One that is already playing makes room for it. */
+  music(name, vol = 0.55) {
+    const b = this.clips?.[name]; if (!b) return 0; this.hush(0.5); const C = this.ctx, s = C.createBufferSource(), g = C.createGain(); s.buffer = b; g.gain.value = vol; s.connect(g).connect(this.master); s.start(); this.song = { s, g }; s.onended = () => { if (this.song?.s === s) this.song = null; }; return b.duration;
+  }
+  hush(over = 1.2) { const m = this.song; if (!m) return; this.song = null; const t = this.ctx.currentTime; m.g.gain.setTargetAtTime(0, t, over / 3); m.s.stop(t + over); }
+  /** Now and then during a race on a festive map: a few bars of music, or the drums of a lion dance. */
+  festival(dt) { if (!this.fest || !this.ready) return; this.wait -= this.song ? 0 : dt; if (this.wait > 0) return; this.turn = !this.turn; this.music(this.turn ? 'new-year-short' : 'lion-drums', 0.42); this.wait = 45 + Math.random() * 35; }
+  /** The first car of a race on a festive map is home. */
+  winner() { this.cheer(1, 6); if (this.fest) { this.music('new-year-end', 0.62); this.wait = 60; } }
+
+  /** A firework shell opens at `p`. It is heard when it is in the picture, later and softer the further away it is. */
+  firework(p, cam) {
+    const b = this.clips?.fireworks; if (!b || (this.shells ?? 0) > 3) return; const v = p.clone().project(cam); if (v.z > 1 || Math.abs(v.x) > 1.15 || v.y > 1.6 || v.y < -1.1) return;
+    const C = this.ctx, d = p.distanceTo(cam.position), t = C.currentTime + Math.min(1.1, d / 343), s = C.createBufferSource(), f = C.createBiquadFilter(), g = C.createGain(), w = C.createStereoPanner(), slot = Math.floor(Math.random() * 7) * 2; s.buffer = b; s.playbackRate.value = 0.9 + Math.random() * 0.2;
+    f.type = 'lowpass'; f.frequency.value = clamp(9000 - d * 9, 1500, 9000) * (this.inside ? 0.5 : 1); g.gain.value = 0.95 / (1 + d / 330); w.pan.value = clamp(v.x, -1, 1) * 0.7; s.connect(f).connect(g).connect(w).connect(this.master); s.start(t, slot, 1.95); this.shells = (this.shells ?? 0) + 1; s.onended = () => this.shells--;
   }
   /** A short tune for the podium, with brass and drums. */
   fanfare(festive = false) {
-    if (!this.ready) return; if (festive) { this.drums(); return; } const C = this.ctx, t0 = C.currentTime + 0.35, bus = C.createGain(), f = C.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2300; bus.gain.value = 0.16; f.connect(bus).connect(this.master);
+    if (!this.ready) return; if (festive) { this.cheer(1, 9); const s = this.music('lion-drums', 0.75); this.after = s ? { t: s - 0.4, name: 'new-year-short' } : null; if (s) return; } const C = this.ctx, t0 = C.currentTime + 0.35, bus = C.createGain(), f = C.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2300; bus.gain.value = 0.16; f.connect(bus).connect(this.master);
     const note = (hz, at, len, v = 1) => { for (const [k, d] of [[1, -4], [1, 5], [2, 0], [0.5, 0]]) { const o = C.createOscillator(), g = C.createGain(), a = t0 + at; o.type = k === 2 ? 'triangle' : 'sawtooth'; o.frequency.value = hz * k; o.detune.value = d; g.gain.setValueAtTime(0, a); g.gain.linearRampToValueAtTime((k === 0.5 ? 0.3 : 0.4) * v, a + 0.035); g.gain.setTargetAtTime(0.26 * v, a + 0.05, 0.12); g.gain.setTargetAtTime(0, a + len, 0.07); o.connect(g).connect(f); o.start(a); o.stop(a + len + 0.6); } };
     const G = 392, C5 = 523.25, D5 = 587.33, E5 = 659.25, F5 = 698.46, G5 = 783.99, A5 = 880, C6 = 1046.5;
     for (const [hz, at, len] of [[G, 0, 0.13], [G, 0.18, 0.13], [C5, 0.36, 0.42], [E5, 0.9, 0.2], [D5, 1.13, 0.2], [C5, 1.36, 0.2], [F5, 1.6, 0.5], [E5, 2.2, 0.2], [F5, 2.45, 0.2], [G5, 2.7, 0.55], [A5, 3.35, 0.3], [G5, 3.7, 0.3], [C6, 4.05, 1.7]]) { note(hz, at, len); note(hz * 0.749, at, len, 0.5); }
@@ -81,7 +96,11 @@ export class Sound {
     const t = this.ctx.currentTime, set = (p, v, k = 0.03) => p.setTargetAtTime(v, t, k), on = active ? 1 : 0;
     this.master.gain.setTargetAtTime(this.volume * on, t, 0.08);
     const dt = clamp(t - (this.was ?? t), 0, 0.2); this.was = t; this.cheerT -= dt; if (this.cheerT <= 0) this.cheerV = Math.max(0, this.cheerV - dt * 0.6);
-    const roar = this.cheerV * (0.85 + 0.15 * Math.sin(t * 7.3) * Math.sin(t * 3.1)); set(this.crowd.g.gain, roar * 0.34, 0.25); set(this.crowd2.g.gain, roar * 0.16, 0.25); set(this.crowd.b.frequency, 850 + 260 * roar + 90 * Math.sin(t * 1.9), 0.2);
+    if (this.after && (this.after.t -= dt) <= 0) { if (!engines) this.music(this.after.name, 0.6); this.after = null; }
+    // The fans in the nearest grandstand cheer as the car goes past them: loud beside them, a murmur from far away.
+    const e = cam.matrixWorld.elements; let by = 0, pan = 0, far = 400; this.inside = mode === 'cockpit';
+    if (engines) for (const q of this.stands) { const dx = q.x - cam.position.x, dz = q.z - cam.position.z, a = clamp(-(dx * q.tx + dz * q.tz), -q.half, q.half), nx = dx + q.tx * a, nz = dz + q.tz * a, d = Math.hypot(nx, nz), v = q.size / (1 + (Math.max(0, d - 8) / 26) ** 2); if (d < far) far = d; if (v > 0.02) { by += v; pan += v * clamp((nx * e[0] + nz * e[2]) / (d + 6), -1, 1); } }
+    const roar = clamp(Math.max(this.cheerV, Math.min(1, by) * (0.5 + 0.5 * clamp(car.speed / 40, 0, 1))), 0, 1); set(this.crowd.g.gain, roar * (this.inside ? 0.8 : 1.05), 0.18); set(this.crowd.f.frequency, (this.cheerV > by ? 6500 : clamp(7500 - far * 38, 1300, 7500)) * (this.inside ? 0.55 : 1), 0.15); set(this.crowd.p.pan, by ? (pan / by) * 0.75 : 0, 0.12);
     if (!active) return;
     if (!engines) { for (const v of [this.own, ...this.others, this.skid, this.skid2, this.rough, this.wind, this.spray]) set(v.g.gain, 0, 0.1); set(this.whineG.gain, 0); return; }
     const inside = mode === 'cockpit', near = mode !== 'tv', pitch = 0.55 + 0.45 * slow;
@@ -99,7 +118,6 @@ export class Sound {
     set(this.whine.frequency, 60 + Math.abs(car.wheels[2].omega) * 9.5, 0.02); set(this.whineG.gain, inside && car.gear ? 0.012 + 0.02 * car.throttle : 0);
 
     const list = cars.filter((c) => c !== car || !near).map((c) => ({ c, d: Math.hypot(c.x - cam.position.x, c.y - cam.position.y, c.z - cam.position.z) })).sort((a, b) => a.d - b.d).slice(0, 4);
-    const e = cam.matrixWorld.elements;
     this.others.forEach((v, i) => {
       const q = list[i]; if (!q || q.d > 260) { set(v.g.gain, 0, 0.1); return; }
       const dx = q.c.x - cam.position.x, dz = q.c.z - cam.position.z, dy = q.c.y - cam.position.y, l = q.d + 0.1;

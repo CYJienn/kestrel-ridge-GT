@@ -9,6 +9,17 @@ The Khronos and 3D Commerce logos in the file are trademarks of the Khronos Grou
 Midday sky: "Kloofendal 48d Partly Cloudy (Pure Sky)" from Poly Haven, CC0.
 Source: https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
 
+Music of the Chinese New Year theme (sound/new-year-end.mp3, sound/new-year-short.mp3):
+"Shenyang" Kevin MacLeod (incompetech.com)
+Licensed under Creative Commons: By Attribution 4.0 License
+http://creativecommons.org/licenses/by/4.0/
+The files are two parts of it, with fades, encoded again.
+
+Sounds from Freesound, all CC0 (https://creativecommons.org/publicdomain/zero/1.0/), cut and mixed for this game:
+- sound/cheer.mp3: "cheering and clapping crowd 1" and "2" by AlaskaRobotics, https://freesound.org/s/221568/ and https://freesound.org/s/221567/
+- sound/fireworks.mp3: "Fireworks - explode and fizz" and "fireworks exploding 1" by soundmary, https://freesound.org/s/117615/ and https://freesound.org/s/117616/, and "Fireworks July 3, 2012" by daveincamas, https://freesound.org/s/160563/
+- sound/lion-drums.mp3: "Chinese Hong Kong folk drums and gongs beating 02" by Jor92, https://freesound.org/s/792545/
+
 ======================================================================
 
 Three.js
@@ -37,7 +48,7 @@ THE SOFTWARE.
 
 ======================================================================
 
-f1-circuits: the course of Sepang International Circuit
+f1-circuits: the courses of Sepang International Circuit and Marina Bay Street Circuit
 Source: https://github.com/bacinger/f1-circuits
 The points were converted to metres and thinned out.
 

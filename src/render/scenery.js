@@ -32,7 +32,7 @@ export class Ground {
 
 /** Water up to the horizon, lighter where it is shallow. */
 export function sea(track, group, noise, theme) {
-  const S = track.def.sea, G = track.terrain, deep = { tropic: [0.004, 0.07, 0.1], coast: [0.008, 0.04, 0.055], city: [0.01, 0.028, 0.034] }[theme], flat = { tropic: [0.05, 0.36, 0.34], coast: [0.07, 0.17, 0.16], city: [0.02, 0.05, 0.055] }[theme];
+  const S = track.def.sea, G = track.terrain, deep = { tropic: [0.004, 0.07, 0.1], coast: [0.008, 0.04, 0.055], city: [0.01, 0.028, 0.034], marina: [0.002, 0.005, 0.009] }[theme], flat = { tropic: [0.05, 0.36, 0.34], coast: [0.07, 0.17, 0.16], city: [0.02, 0.05, 0.055], marina: [0.004, 0.009, 0.013] }[theme];
   const data = new Uint8Array(G.nx * G.nz); for (let q = 0; q < data.length; q++) data[q] = clamp(128 + (S.level - G.h[q]) * 8, 0, 255);
   const depth = new THREE.DataTexture(data, G.nx, G.nz, THREE.RedFormat); depth.unpackAlignment = 1; depth.minFilter = depth.magFilter = THREE.LinearFilter; depth.needsUpdate = true;
   const m = std({ color: 0xffffff, roughness: 0.08, envMapIntensity: 1.1 }); m.userData.own = [depth];
@@ -47,7 +47,7 @@ export function sea(track, group, noise, theme) {
       .replace('#include <normal_fragment_maps>', `{ vec2 p = vW.xz; float c = uClock; vec2 a = texture2D(uNoise, p * .05 + c * vec2(.011, .006)).rg + texture2D(uNoise, p * .021 - c * vec2(.004, .008)).gr - 1.; vec2 b = texture2D(uNoise, p * .19 + c * vec2(-.02, .024)).rg - .5; float f = 1. / (1. + length(vViewPosition) * .004); normal = normalize(normal + (viewMatrix * vec4((a.x * .22 + b.x * .16) * f, 0., (a.y * .22 + b.y * .16) * f, 0.)).xyz); }`);
   };
   m.customProgramCacheKey = () => 'sea';
-  const w = new THREE.Mesh(new THREE.PlaneGeometry(16000, 16000).rotateX(-Math.PI / 2), m); w.position.set(G.x0 + (G.nx * G.cell) / 2, S.level, G.z0 + (G.nz * G.cell) / 2); w.receiveShadow = true; group.add(w);
+  const w = new THREE.Mesh(new THREE.PlaneGeometry(16000, 16000).rotateX(-Math.PI / 2), m); w.position.set(G.x0 + (G.nx * G.cell) / 2, S.level, G.z0 + (G.nz * G.cell) / 2); w.receiveShadow = true; group.add(w); return w;
 }
 
 /** Put copies of a shape on free land. `where(clear, x, z)` says yes or no, `size()` how large. */
@@ -97,14 +97,14 @@ export function turbines(ground, group, n) {
 }
 
 /** Blocks of buildings in rows along the straight, taller away from the circuit. Windows are drawn by the material. */
-export function city(ground, group, share) {
+export function city(ground, group, share, night = false) {
   const R = rng(1234), T = ground.T, G = T.terrain, list = [], o = new THREE.Object3D(), cx = G.x0 + (G.nx * G.cell) / 2, cz = G.z0 + (G.nz * G.cell) / 2, { tx, tz } = ground, yaw = ground.o.yaw, cell = 27, reach = Math.ceil(1500 / cell);
   const paint = [0xb9a78d, 0x9c8f80, 0xc7c2b6, 0x8a6f5e, 0x7d8790, 0xa5b0b5, 0xb58b6a, 0xd2cbbb, 0x6c7680];
   for (let a = -reach; a <= reach; a++) for (let b = -reach; b <= reach; b++) {
     const street = mod(a, 4) === 0 || mod(b, 5) === 0, x = cx + (tx * a + tz * b) * cell + (R() - 0.5) * 2, z = cz + (tz * a - tx * b) * cell + (R() - 0.5) * 2, tall = R(), w = 17 + R() * 7, d = 17 + R() * 7, pick = R(), jump = R();
-    const inside = x > G.x0 + 14 && x < G.x0 + G.nx * G.cell - 14 && z > G.z0 + 14 && z < G.z0 + G.nz * G.cell - 14, far = Math.hypot(x - cx, z - cz); if (street || far > 1500) continue;
+    const inside = x > G.x0 + 14 && x < G.x0 + G.nx * G.cell - 14 && z > G.z0 + 14 && z < G.z0 + G.nz * G.cell - 14, far = Math.hypot(x - cx, z - cz); if (street || far > (night ? 640 : 1500)) continue;
     if (inside) { if ([[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]].some(([p, q]) => ground.clear(x + (tx * p * w + tz * q * d) * 0.62, z + (tz * p * w - tx * q * d) * 0.62) < 3.5)) continue; } else if (jump > (far > 1000 ? 0.45 : 0.75) || T.wildHeight(x, z).h < ground.sea + 1.5) continue;
-    const clear = inside ? ground.clear(x, z) : 300, h = 9 + tall * 13 + clamp((clear - 40) / 200, 0, 1) * tall ** 3 * 85 + (pick > 0.93 && clear > 90 ? 45 : 0), y = (inside ? T.terrainHeight(x, z) : T.wildHeight(x, z).h) - 1.5;
+    const clear = inside ? ground.clear(x, z) : 300, h = (night ? 11 : 9) + tall * 13 + clamp((clear - 40) / 200, 0, 1) * tall ** 3 * 85 + (pick > 0.93 && clear > 90 ? 45 : 0), y = (inside ? T.terrainHeight(x, z) : T.wildHeight(x, z).h) - 1.5;
     o.position.set(x, y + h / 2, z); o.rotation.set(0, yaw, 0); o.scale.set(w, h, d); o.updateMatrix(); list.push([o.matrix.clone(), new THREE.Color(paint[Math.floor(pick * paint.length)]).multiplyScalar(0.8 + tall * 0.3)]); if (inside) ground.take(x, z, 11);
   }
   const m = std({ roughness: 0.8 }); m.onBeforeCompile = (s) => {
@@ -116,6 +116,7 @@ export function city(ground, group, share) {
           float r = fract(sin(dot(id, vec2(12.9898, 78.233)) + vId * 90.) * 43758.5); gGlass = w; diffuseColor.rgb = mix(diffuseColor.rgb * (.92 + .12 * step(.5, fract(q.y * .5))), mix(vec3(.02, .032, .042), vec3(.11, .12, .12), step(.8, r) * k), w); if (vB.y < 4.6) { float shop = smoothstep(.1, .14, f.x) * smoothstep(.1, .14, 1. - f.x) * step(1.9, vB.y) * step(vB.y, 4.1); diffuseColor.rgb = mix(diffuseColor.rgb * .8, vec3(.03, .036, .04), shop); gGlass = max(gGlass * 0., shop); } }
         else diffuseColor.rgb = vec3(.2, .2, .195);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, .1, gGlass);');
-  }; m.customProgramCacheKey = () => 'city';
+    if (night) s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `if (abs(vF.y) < .5) { float nu = abs(vF.x) > .5 ? vB.z : vB.x, bay = 2.3 + vId * 1.3, fl = 3.1 + fract(vId * 7.) * .6; vec2 nq = vec2(nu / bay, (vB.y - 1.5) / fl), nid = floor(nq); float nr = fract(sin(dot(nid, vec2(39.346, 11.135)) + vId * 170.) * 43758.5), nk = 1. - smoothstep(.4, 1.3, max(fwidth(nq.x), fwidth(nq.y))), on = mix(.4, step(.6, nr), nk); vec3 lamp = mix(vec3(1., .72, .4), vec3(.62, .8, 1.), step(.6, fract(nr * 17.3 + vId * 3.))); totalEmissiveRadiance += lamp * gGlass * on * (vB.y < 4.6 ? 1.5 : .3 + .7 * fract(nr * 91.)) * .85; }`).replace('#include <lights_fragment_begin>', 'diffuseColor.rgb *= .2;\n#include <lights_fragment_begin>');
+  }; m.customProgramCacheKey = () => (night ? 'city-night' : 'city');
   const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), m, list.length); list.forEach(([q, c], i) => { mesh.setMatrixAt(i, q); mesh.setColorAt(i, c); }); mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true; group.add(mesh);
 }

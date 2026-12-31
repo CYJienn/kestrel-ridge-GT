@@ -73,7 +73,8 @@ const SHADE = /* glsl */ `
     if (past > -w) {
       col = grass(p);
       // Worn verge beside the tarmac
-      col = mix(col, uLand[3] * (.7 + .6 * N(p * .9).r), (1. - smoothstep(.1, 1.7, past + N(p * .21).g * 1.4 - .4)) * .72);
+      if (uLook.z > 2.5 && uLook.z < 3.5) { col = tarmac(p, 1.18); float j = step(.985, fract(s / 9.)); col = mix(col, vec3(.02), j * .7); } // in a city there is tarmac up to the walls
+      else col = mix(col, uLand[3] * (.7 + .6 * N(p * .9).r), (1. - smoothstep(.1, 1.7, past + N(p * .21).g * 1.4 - .4)) * .72);
       if (grav > .5) {
         vec4 q = N(p * .92), r = N(p * .06);
         vec3 gr = mix(uLand[7], uLand[8], q.b) * (.72 + .5 * r.g) * (.78 + .4 * N(p * 2.7).b);
