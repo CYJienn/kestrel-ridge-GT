@@ -8,7 +8,7 @@ const SEG = 7000, PART = 1100;
 /** Skid marks, tire smoke, dust, spray, sparks and the optional driving line. */
 export class Effects {
   constructor(scene, track) {
-    this.track = track;
+    this.track = track; this.scene = scene;
     // Skid marks: a ring buffer of quads
     const g = new THREE.BufferGeometry();
     this.sp = new Float32Array(SEG * 12); this.sa = new Float32Array(SEG * 4);
@@ -34,6 +34,9 @@ export class Effects {
     this.light = 1;
     this.#line(scene);
   }
+
+  /** Another map: no old marks, and its own driving line. */
+  setTrack(track) { this.track = track; this.clear(); this.line.removeFromParent(); this.line.geometry.dispose(); this.line.material.dispose(); this.#line(this.scene); }
 
   #line(scene) {
     const T = this.track, pos = [], at = [], idx = [];

@@ -7,7 +7,7 @@ const RPM = 60 / (2 * Math.PI);
 
 export class Recorder {
   constructor(race, { maxBytes = 28e6 } = {}) {
-    const n = race.entries.length; Object.assign(this, { race, n, size: n * W, blocks: [], next: race.goAt - 2.5, maxBlocks: Math.max(24, Math.floor(maxBytes / (n * W * BLOCK * 4))) });
+    const n = race.entries.length; Object.assign(this, { race, n, hits: [], size: n * W, blocks: [], next: race.goAt - 2.5, maxBlocks: Math.max(24, Math.floor(maxBytes / (n * W * BLOCK * 4))) });
     this.best = race.entries.map(() => []); this.ahead = new Int8Array(n * n); this.beside = new Uint8Array(n * n); this.was = race.entries.map(() => ({ done: false, top: 0, slide: -99, off: -99, hit: -99 }));
   }
 
@@ -25,7 +25,7 @@ export class Recorder {
 
   /** Two cars touched. */
   hit(car, other, v) {
-    const t = this.race.clock, E = this.race.entries, a = E.indexOf(car.entry), b = E.indexOf(other?.entry); if (a < 0 || b < 0 || v < 2.5) return;
+    const t = this.race.clock, E = this.race.entries, a = E.indexOf(car.entry), b = E.indexOf(other?.entry); if (a < 0 || b < 0 || v < 2.5) return; if (this.hits.length < 4000) this.hits.push({ t, i: a, j: b, v });
     for (const [i, j] of [[a, b], [b, a]]) if (t - this.was[i].hit > 6 && !E[i].done) { this.was[i].hit = t; this.#add(i, { kind: 'contact', t, score: 3 + Math.min(4, v * 0.4), other: j }); }
   }
 
@@ -84,14 +84,20 @@ export class Recorder {
     return { a: b.data, ao: k * this.size, b: b2.data, bo: k2 * this.size, span, f: span > 0 && span < 0.4 ? clamp((t - ta) / span, 0, 1) : 0 };
   }
 
-  /** Put every car where it was at time `t`; `dt` turns the wheels on. */
-  apply(t, dt = 0) {
+  /** What the tires of the car on show did was not recorded. Work it out from how it slid and where it was, so that it can be heard. */
+  #tires(c) {
+    const T = this.race.track, slip = Math.abs(c.beta) - 0.09, p = {}; T.project(c.x, c.z, c.proj.i, p); const type = Math.abs(p.d) < T.hw[p.i] + 0.6 ? 0 : T.surface(c.x, c.z, p.i, (this.surf ??= { i: 0, f: 0, s: 0, d: 0 })).type;
+    for (const w of c.wheels) { w.surf.type = type; w.surf.damp = type ? 0 : T.dampAt(p.s, p.d); w.load = 3300; w.slideV = Math.abs(c.vl); w.rho = slip > 0 && c.speed > 8 ? 0.92 + slip * 4 : c.ctl.brake > 0.9 && c.speed > 20 ? 1.05 : 0; if (!w.slideV && w.rho) w.slideV = 1; }
+  }
+
+  /** Put every car where it was at time `t`; `dt` turns the wheels on. `hear` is the car on show. */
+  apply(t, dt = 0, hear = null) {
     const s = this.at(t), q = [0, 0, 0, 1], { a, b, f } = s, live = s.span > 0 && s.span < 0.4;
     this.race.entries.forEach((e, i) => {
       const c = e.car, o = s.ao + i * W, p = s.bo + i * W, v = (k) => lerp(a[o + k], b[p + k], f); let dot = 0, l = 0; for (let k = 3; k < 7; k++) dot += a[o + k] * b[p + k]; for (let k = 0; k < 4; k++) { q[k] = lerp(a[o + 3 + k], dot < 0 ? -b[p + 3 + k] : b[p + 3 + k], f); l += q[k] * q[k]; } l = Math.sqrt(l) || 1; for (let k = 0; k < 4; k++) q[k] /= l;
       const d = (k) => (live ? (b[p + k] - a[o + k]) / s.span : 0); c.pose(v(0), v(1), v(2), q, d(0), d(1), d(2));
-      c.steer = v(7); c.throttle = v(8); c.ctl.brake = v(9); c.engineW = v(10) / RPM; c.gear = a[o + 11]; e.gone = a[o + 12] > 0; c.out = false; c.shiftT = 0;
-      c.wheels.forEach((w, k) => { w.comp = v(13 + k); w.omega = c.vf / c.spec.radius; w.spin += w.omega * dt; w.steer = w.front ? c.steer : 0; w.slideV = 0; w.rho = 0; w.surf.type = 0; });
+      c.steer = v(7); c.throttle = v(8); c.ctl.brake = v(9); c.engineW = v(10) / RPM; if (dt && a[o + 11] !== c.gear) { c.shifted = Math.sign(a[o + 11] - c.gear); c.pause = 0.06; } c.pause = Math.max(0, (c.pause ?? 0) - dt); c.gear = a[o + 11]; e.gone = a[o + 12] > 0; c.out = false; c.shiftT = c.pause;
+      c.wheels.forEach((w, k) => { w.comp = v(13 + k); w.omega = c.vf / c.spec.radius; w.spin += w.omega * dt; w.steer = w.front ? c.steer : 0; w.slideV = 0; w.rho = 0; w.surf.type = 0; }); if (e === hear) this.#tires(c);
     });
   }
 }
@@ -103,10 +109,12 @@ export class Replay {
   get entry() { return this.rec.race.entries[this.clip.i]; }
   /** Trackside, or right behind the car when that shows more. */
   get view() { const c = this.clip; return c.kind === 'start' ? 'tv' : c.kind === 'pass' || c.kind === 'battle' ? (this.k % 3 === 2 ? 'tv' : 'far') : c.kind === 'speed' ? 'chase' : 'tv'; }
+  /** Speed of the picture: contacts, slides and the finish are shown in slow motion. */
+  get slow() { const c = this.clip; return ['contact', 'finish', 'slide'].includes(c.kind) && Math.abs(this.t - c.t) < 0.7 ? 0.4 : 1; }
   play(k) { this.k = ((k % this.clips.length) + this.clips.length) % this.clips.length; this.t = this.clip.t0; this.cut = true; this.rec.apply(this.t); }
   update(dt) {
-    const c = this.clip, near = Math.abs(this.t - c.t), slow = ['contact', 'finish', 'slide'].includes(c.kind) && near < 0.7 ? 0.4 : 1; this.t += dt * slow;
-    if (this.t >= c.t1) this.play(this.k + 1); else this.rec.apply(this.t, dt * slow);
+    const c = this.clip, { slow } = this; this.t += dt * slow;
+    if (this.t >= c.t1) this.play(this.k + 1); else this.rec.apply(this.t, dt * slow, this.entry);
   }
   get done() { const c = this.clip; return (this.t - c.t0) / (c.t1 - c.t0); }
 }

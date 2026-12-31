@@ -2,13 +2,13 @@ import { esc } from './hud.js';
 import { ACTIONS, DEFAULT_KEYS, SLOTS, assign, keyName, keyNames, saveKeys, usable } from '../keys.js';
 
 const SETTINGS = 'krgt.settings', STEERING = ['buttons', 'fixed', 'moving']; // how phones steer. An older choice, 'slide', was only ever the default.
-export const DEFAULTS = { mode: 'race', laps: 5, rivals: 11, level: 'amateur', weather: 'rain', time: 'midday', wear: 1, quality: 'high', steer: 'buttons', volume: 0.7, abs: true, tc: true, esc: true, auto: true, line: true, countersteer: true, v: 2 };
+export const DEFAULTS = { mode: 'race', laps: 5, rivals: 11, level: 'amateur', weather: 'rain', time: 'midday', wear: 1, track: 'kestrel', quality: 'high', steer: 'buttons', volume: 0.7, abs: true, tc: true, esc: true, auto: true, line: true, countersteer: true, v: 2 };
 export const loadSettings = () => { try { const s = JSON.parse(localStorage.getItem(SETTINGS) || '{}'); if (s.v !== DEFAULTS.v) { delete s.weather; delete s.v; } if (!STEERING.includes(s.steer)) delete s.steer; if (!s.quality && globalThis.matchMedia?.('(pointer: coarse)').matches) s.quality = 'low'; return { ...DEFAULTS, ...s }; } catch { return { ...DEFAULTS }; } };
 export const saveSettings = (s) => { try { localStorage.setItem(SETTINGS, JSON.stringify(s)); } catch { /* private mode */ } };
 
 const OPTS = [['quality', 'Graphics', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']]], ['steer', 'Touch steering', [['buttons', 'Two buttons'], ['fixed', 'Fixed joystick'], ['moving', 'Moving joystick']]]];
 const AIDS = [['abs', 'ABS'], ['tc', 'Traction control'], ['esc', 'Stability'], ['auto', 'Automatic gears'], ['line', 'Driving line'], ['countersteer', 'Slide help']];
-const HELP = [['gas', 'accelerate'], ['brake', 'brake, reverse'], ['left', 'steer left'], ['right', 'steer right'], ['up', 'shift up'], ['down', 'shift down'], ['view', 'swap view'], ['cams', 'other cameras'], ['mirror', 'rear view, hold'], ['back', 'look back, hold'], ['reset', 'back to track'], ['hand', 'handbrake']];
+const HELP = [['gas', 'accelerate'], ['brake', 'brake, reverse'], ['left', 'steer left'], ['right', 'steer right'], ['down', 'shift down'], ['up', 'shift up'], ['view', 'swap view'], ['cams', 'other cameras'], ['mirror', 'rear view, hold'], ['back', 'look back, hold'], ['reset', 'back to track'], ['hand', 'handbrake']];
 
 export class Screens {
   constructor(settings, on, map) { this.root = document.getElementById('screens'); this.s = settings; this.on = on; this.map = map; }
@@ -57,7 +57,7 @@ export class Screens {
   }
 
   pause(info) {
-    const r = this.mount('Paused', `<h2>Paused</h2><div class="acts"><button class="go" type="button">Resume</button><button class="plain" data-b="restart" type="button">${info.kind ? 'Restart from qualifying' : 'Restart'}</button>${info.kind ? `<button class="plain" data-b="stop" type="button">${info.kind === 'qualify' ? 'End qualifying now' : 'End race now'}</button>` : ''}<button class="plain" data-a="quit" type="button">Quit to menu</button></div>${this.options(['steer'])}${this.aids()}
+    const r = this.mount('Paused', `<h2>Paused</h2><div class="acts"><button class="go" type="button">Resume</button>${info.free ? `<button class="plain" data-b="ready" type="button">${info.free.host ? 'Back to the room' : info.free.seat?.ready ? 'I\u2019m not ready' : 'I\u2019m ready'}</button>${info.free.host ? '' : '<button class="plain" data-b="room" type="button">Back to the room</button>'}<button class="plain" data-b="garage" type="button">Your car</button>` : ''}<button class="plain" data-b="restart" type="button">${info.cup ? 'Restart championship' : info.kind ? 'Restart race' : 'Restart practice'}</button>${info.kind ? `<button class="plain" data-b="stop" type="button">${{ warm: 'End practice now', qualify: 'End qualifying now', race: 'End race now' }[info.kind]}</button>` : ''}${info.cup ? '<button class="plain" data-b="end" type="button">End championship</button>' : ''}${info.free ? '' : '<button class="plain" data-a="quit" type="button">Quit to menu</button>'}</div>${this.options(['steer'])}${this.aids()}
       <label class="opt"><span>Volume</span><input type="range" min="0" max="1" step="0.05" value="${this.s.volume}"></label>
       <div><p id="trace-l">${info.trace ? 'Speed over the lap: last lap in orange, best lap in purple.' : 'Finish a lap to see your speed trace here.'}</p><canvas id="trace" aria-labelledby="trace-l" ${info.trace ? '' : 'hidden'}></canvas></div>
       <div class="acts"><button class="plain" data-a="telemetry" type="button" ${info.trace ? '' : 'hidden'}>Download telemetry</button><button class="plain" type="button" data-keys>Change keys</button><button class="plain" id="wheel" type="button">Set up steering wheel</button></div><p id="wheel-msg" role="status" hidden></p>${this.keys()}`);

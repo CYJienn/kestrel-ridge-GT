@@ -11,6 +11,9 @@ export function canvas(w, h, draw, opt = {}) {
   return t;
 }
 
+/** Pictures that every map needs are drawn once and kept. */
+const once = (draw) => { const made = new Map(); return (key = '') => { if (!made.has(key)) made.set(key, draw(key)); return made.get(key); }; };
+
 /** Tileable RGBA noise: R fine grain, G soft clouds, B stones, A streaks. */
 export function noiseTexture(size = 512) {
   const R = rng(42), data = new Uint8Array(size * size * 4);
@@ -49,16 +52,23 @@ export function noiseTexture(size = 512) {
   return t;
 }
 
-export const leafTexture = () => canvas(256, 256, (g, w) => {
-  const R = rng(5);
+export const leafTexture = once((kind) => canvas(256, 256, (g, w) => {
+  const R = rng(5), fall = kind === 'autumn';
   for (let i = 0; i < 420; i++) {
     const a = R() * 6.28, r = Math.sqrt(R()) * w * 0.44, x = w / 2 + Math.cos(a) * r, y = w / 2 + Math.sin(a) * r;
     const l = 20 + R() * 24 + (1 - y / w) * 9;
-    g.fillStyle = `hsl(${78 + R() * 32} ${34 + R() * 20}% ${l}%)`;
+    g.fillStyle = fall ? `hsl(${12 + R() ** 1.4 * 42} ${62 + R() * 26}% ${l + 8}%)` : `hsl(${78 + R() * 32} ${34 + R() * 20}% ${l}%)`;
     g.save(); g.translate(x, y); g.rotate(R() * 6.28); g.beginPath(); g.ellipse(0, 0, 5 + R() * 7, 2.5 + R() * 3.4, 0, 0, 6.28); g.fill(); g.restore();
   }
-});
-export const needleTexture = () => canvas(256, 256, (g, w) => {
+}));
+/** One palm leaf, from the stem at the left to the tip at the right. */
+export const palmTexture = once(() => canvas(512, 128, (g, w, h) => {
+  const R = rng(21); g.strokeStyle = '#8b8a4a'; g.lineWidth = 5; g.beginPath(); g.moveTo(0, h / 2); g.lineTo(w - 8, h / 2); g.stroke();
+  for (let i = 0; i < 230; i++) { const x = 18 + (i / 230) * (w - 34), side = i % 2 ? 1 : -1, t = x / w, len = (0.5 - 0.02) * h * Math.min(1, 0.35 + t * 3.2) * (1.05 - t * 0.75) * (0.82 + R() * 0.24); g.strokeStyle = `hsl(${76 + R() * 30} ${38 + R() * 20}% ${22 + R() * 20}%)`; g.lineWidth = 3 + R() * 1.6; g.beginPath(); g.moveTo(x, h / 2); g.quadraticCurveTo(x + len * 0.3, h / 2 + side * len * 0.6, x + len * 0.62, h / 2 + side * len); g.stroke(); }
+}));
+/** A name on a strip of cloth, for the start gantry. */
+export const nameTexture = (text) => canvas(1024, 128, (g, w, h) => { g.fillStyle = '#e8e4d8'; g.fillRect(0, 0, w, h); g.fillStyle = '#1c2b39'; g.textAlign = 'center'; g.textBaseline = 'middle'; let s = 104; do { g.font = `italic 800 ${s}px "Barlow Condensed", "Arial Narrow", Arial`; s -= 3; } while (g.measureText(text).width > w * 0.92); g.fillText(text, w / 2, h / 2 + 5); g.fillStyle = '#ff6a13'; g.fillRect(0, h - 9, w, 9); });
+export const needleTexture = once(() => canvas(256, 256, (g, w) => {
   const R = rng(9);
   g.strokeStyle = '#3a2f22'; g.lineWidth = 4; g.beginPath(); g.moveTo(w / 2, w); g.lineTo(w / 2, 12); g.stroke();
   for (let i = 0; i < 3000; i++) {
@@ -66,14 +76,14 @@ export const needleTexture = () => canvas(256, 256, (g, w) => {
     g.strokeStyle = `hsl(${98 + R() * 36} ${28 + R() * 18}% ${14 + R() * 19}%)`; g.lineWidth = 1.5 + R() * 1.4;
     const x0 = w / 2 + side * R() * len * 0.7; g.beginPath(); g.moveTo(x0, y); g.lineTo(x0 + side * len * 0.36, y - 6 - R() * 16); g.stroke();
   }
-});
+}));
 
 export const SPONSORS = [
   ['HALCYON', '#0d1b2a', '#f2e9d8'], ['NORTHLINE', '#f4f4ef', '#b3261e'], ['PALISADE BRAKES', '#c8102e', '#ffffff'], ['ORBIT TELEMETRY', '#101418', '#53d3c7'],
   ['FERNWAY', '#1f5c3a', '#f3f0dc'], ['KESTREL RIDGE', '#e8e4d8', '#1c2b39'], ['MERIDIAN OIL', '#f0b323', '#161616'], ['TALLOW & PIKE', '#2a2d63', '#f6d9a8'],
 ];
 /** One strip holding every trackside board, eight cells wide. */
-export const boardTexture = () => canvas(2048, 256, (g, w, h) => {
+export const boardTexture = once(() => canvas(2048, 256, (g, w, h) => {
   SPONSORS.forEach(([t, bg, fg], i) => {
     const x = (i % 4) * 512, y = (i >> 2) * 128;
     g.fillStyle = bg; g.fillRect(x, y, 512, 128);
@@ -81,8 +91,8 @@ export const boardTexture = () => canvas(2048, 256, (g, w, h) => {
     let s = 76; do { g.font = `italic 800 ${s}px "Barlow Condensed", "Arial Narrow", Arial`; s -= 3; } while (g.measureText(t).width > 455);
     g.fillText(t, x + 256, y + 68); g.fillRect(x + 24, y + 112, 464, 4);
   });
-});
-export const crowdTexture = () => canvas(1024, 64, (g, w, h) => {
+}));
+export const crowdTexture = once(() => canvas(1024, 64, (g, w, h) => {
   const R = rng(77), cols = ['#b33a3a', '#e8e6df', '#2d4d7c', '#26282c', '#d8b04a', '#577a5b', '#8e4f77', '#c9c3b8', '#3b6a87', '#dd7a3c'];
   for (let x = 0; x < w; x += 15) {
     if (R() < 0.16) continue;
@@ -91,12 +101,12 @@ export const crowdTexture = () => canvas(1024, 64, (g, w, h) => {
     g.fillStyle = `hsl(${18 + R() * 14} ${30 + R() * 22}% ${26 + R() * 44}%)`; g.beginPath(); g.arc(x + 6.5, y + 5, 5.4, 0, 6.3); g.fill();
     g.fillStyle = R() < 0.4 ? cols[(R() * cols.length) | 0] : '#2c221b'; g.beginPath(); g.arc(x + 6.5, y + 3.4, 5.4, Math.PI, 0); g.fill();
   }
-});
-export const fenceTexture = () => canvas(128, 128, (g, w) => {
+}));
+export const fenceTexture = once(() => canvas(128, 128, (g, w) => {
   g.strokeStyle = 'rgba(150,156,160,.95)'; g.lineWidth = 2.2;
   for (let i = -w; i < w * 2; i += 16) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + w, w); g.moveTo(i + w, 0); g.lineTo(i, w); g.stroke(); }
-}, { repeat: true });
-export const tireWallTexture = () => canvas(256, 128, (g, w, h) => {
+}, { repeat: true }));
+export const tireWallTexture = once(() => canvas(256, 128, (g, w, h) => {
   g.fillStyle = '#101112'; g.fillRect(0, 0, w, h);
   for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
     const x = c * 64, y = r * 32, gr = g.createLinearGradient(x, 0, x + 64, 0);
@@ -104,7 +114,7 @@ export const tireWallTexture = () => canvas(256, 128, (g, w, h) => {
     g.fillStyle = gr; g.fillRect(x + 1, y + 2, 62, 28); g.fillStyle = '#0006'; for (let k = 6; k < 60; k += 6) g.fillRect(x + k, y + 4, 1.6, 24);
   }
   g.fillStyle = '#d9d7d0'; g.fillRect(0, 34, w, 26); g.fillStyle = '#b8292f'; g.fillRect(0, 34, 128, 26);
-}, { repeat: true });
+}, { repeat: true }));
 export const garageTexture = () => canvas(512, 256, (g, w, h) => {
   g.fillStyle = '#c9ccce'; g.fillRect(0, 0, w, h);
   g.fillStyle = '#16222c'; g.fillRect(0, 18, w, 74); g.strokeStyle = '#8b959c'; g.lineWidth = 3;

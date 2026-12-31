@@ -8,8 +8,8 @@ export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt
 const el = (id) => document.getElementById(id);
 
 export class Hud {
-  constructor(track) {
-    this.track = track; this.root = el('hud'); this.cache = new Map(); this.next = 0;
+  constructor() {
+    this.root = el('hud'); this.cache = new Map(); this.next = 0;
     this.root.innerHTML = `
       <div id="tower" class="box"></div>
       <div id="delta" class="box" hidden></div>
@@ -21,6 +21,7 @@ export class Hud {
       <div id="cluster" class="box"><div id="rpm">${'<i></i>'.repeat(15)}</div><div class="main"><div id="speed"><span id="kmh">0</span><small>km/h</small></div><div id="tank"><small>Fuel</small><b id="fuel-2"></b></div><div id="gear">N</div></div><div id="pedals"><div><i class="b"></i></div><div><i class="t"></i></div></div><div id="aids"><span id="a-abs">ABS</span><span id="a-tc">TC</span><span id="a-esc">Stability</span></div></div>
       <div id="hint" class="box" hidden></div>
       <div id="timer" class="box" hidden></div>
+      <div id="ask" class="box" hidden><span role="status"></span><button type="button" data-ask="yes"></button><button type="button" data-ask="room">Back to the room</button></div>
       <div id="mirror" hidden></div>
       <div id="watch" class="box" hidden><button type="button" data-step="-1" aria-label="Previous car">\u25c0</button><div role="status"></div><button type="button" data-step="1" aria-label="Next car">\u25b6</button><button type="button" class="now"></button></div>
       <div id="turn" class="box">Turn your phone sideways to drive</div>
@@ -37,8 +38,14 @@ export class Hud {
   hint(text) { el('hint').hidden = !text; if (text) el('hint').textContent = text; }
   /** While watching others: only the order, the map and a line that says who is on screen. */
   watch(html, end = '') { const w = el('watch'), t = w.children[1], b = w.lastChild; b.hidden = !end; if (b._t !== end) b.textContent = b._t = end; this.root.classList.toggle('watching', !!html); w.hidden = !html; if (html && t._h !== html) t.innerHTML = t._h = html; }
+  setTrack(track) { this.track = track; this.path = null; }
+  /** A line with a button: the room while practicing in the lobby, or a vote to pause. `yes` is the text on the button, `on` that it was pressed. */
+  ask(text, { yes = '', on = false, room = false } = {}) {
+    const d = el('ask'), k = text ? [text, yes, on, room].join('|') : ''; if (d._k === k) return; d._k = k; d.hidden = !text; if (!text) return;
+    const [s, b, back] = d.children; s.textContent = text; b.hidden = !yes; b.textContent = yes; b.classList.toggle('on', on); back.hidden = !room;
+  }
   /** Time that is left for the cars still racing, in seconds, or null. */
-  timer(s) { const t = el('timer'), on = s != null; if (t.hidden === on) t.hidden = !on; if (on) { this.set('timer', `Race ends in ${clock(s)}`); t.classList.toggle('last', s < 30); } }
+  timer(s, what = 'Race') { const t = el('timer'), on = s != null; if (t.hidden === on) t.hidden = !on; if (on) { this.set('timer', `${what} ends in ${clock(s)}`); t.classList.toggle('last', s < 30); } }
   /** The frame around the rear view, in CSS pixels. */
   mirror(r) { const m = el('mirror'); if (m.hidden === !!r) { m.hidden = !r; this.root.classList.toggle('rear', !!r); } const k = r && `${r.w}/${r.h}/${r.y}`; if (r && m._k !== k) { m._k = k; Object.assign(m.style, { width: `${r.w}px`, height: `${r.h}px`, bottom: `${r.y}px` }); this.root.style.setProperty('--rear', `${r.y + r.h}px`); } }
 
@@ -61,17 +68,18 @@ export class Hud {
     const running = fmt(e.lapT, 1); this.set('lap-now', running);
     if (now < this.next) return; this.next = now + 90;
 
-    const isRace = race.opt.mode === 'race', quali = race.opt.mode === 'qualify';
-    if (quali) { this.set('pos', e.done ? `P${e.pos} of ${race.entries.length}` : 'Qualifying'); this.set('laps', e.done ? '' : e.lap > 0 ? 'Flying lap' : 'Out lap'); }
+    const isRace = race.opt.mode === 'race', quali = race.opt.mode === 'qualify', warm = race.opt.warm;
+    if (warm) { this.set('pos', 'Practice'); this.set('laps', e.done ? 'Done' : e.lap > 0 ? `Lap ${e.lap}/${warm}` : 'Out lap'); }
+    else if (quali) { this.set('pos', e.done ? `P${e.pos} of ${race.entries.length}` : 'Qualifying'); this.set('laps', e.done ? '' : e.lap > 0 ? 'Flying lap' : 'Out lap'); }
     else this.set('pos', isRace ? `P${e.pos} of ${race.entries.length}` : 'Practice'); if (!quali) this.set('laps', isRace ? `Lap ${clamp(e.lap, 1, race.opt.laps)}/${race.opt.laps}` : `Lap ${Math.max(1, e.lap)}`);
-    this.set('last', fmt(e.last)); this.set('best', fmt(e.best)); el('lap-now').classList.toggle('void', e.invalid && !quali); // in qualifying a trip off the road costs time, the lap still counts
+    this.set('last', fmt(e.last)); this.set('best', fmt(e.best)); el('lap-now').classList.toggle('void', e.invalid && (!quali || !!warm)); // in qualifying a trip off the road costs time, the lap still counts
     const D = el('delta'); D.hidden = info.delta == null; if (info.delta != null) { this.set('delta', (info.delta < 0 ? '\u2212' : '+') + Math.abs(info.delta).toFixed(2)); D.className = 'box ' + (info.delta < 0 ? 'up' : 'down'); }
 
     c.wheels.forEach((w, i) => {
       const t = w.temp, hue = t < 92 ? 210 - clamp((t - 50) / 42, 0, 1) * 75 : 135 - clamp((t - 92) / 38, 0, 1) * 132, d = this.tires[[0, 1, 2, 3][i]];
       const txt = `${Math.round(t)}\u00b0|${Math.round((1 - w.wear) * 100)}%`; if (d._t !== txt) { d._t = txt; const [a, b] = txt.split('|'); d.innerHTML = `${a}<small>${b}</small>`; d.style.background = `hsl(${hue} 72% 60%)`; }
     });
-    const perLap = 2.95 * race.opt.wear; for (const id of ['fuel', 'fuel-2']) { this.set(id, `${c.fuel.toFixed(1)} L`); el(id).className = c.fuel < perLap * 1.2 ? 'low' : ''; } this.set('brk', `${Math.round((c.wheels[0].brakeT + c.wheels[1].brakeT) / 2)}\u00b0`); this.set('bias', `${(c.brakeBias * 100).toFixed(1)}%`);
+    const perLap = race.track.fuelLap * race.opt.wear; for (const id of ['fuel', 'fuel-2']) { this.set(id, `${c.fuel.toFixed(1)} L`); el(id).className = c.fuel < perLap * 1.2 ? 'low' : ''; } this.set('brk', `${Math.round((c.wheels[0].brakeT + c.wheels[1].brakeT) / 2)}\u00b0`); this.set('bias', `${(c.brakeBias * 100).toFixed(1)}%`);
     for (const [id, on, act] of [['a-abs', c.assist.abs, c.absActive], ['a-tc', c.assist.tc, c.tcActive], ['a-esc', c.assist.esc, c.escActive]]) el(id).className = !on ? 'off' : act ? 'act' : '';
 
     const T = el('tower'); T.hidden = !isRace && !quali;
@@ -79,7 +87,7 @@ export class Hud {
       const list = race.order; let from = 0; const max = document.body.classList.contains('touch') ? 6 : 12; if (list.length > max) from = clamp(e.pos - Math.ceil(max / 2) - 1, 0, list.length - max);
       list.slice(from, from + max).forEach((q, i) => {
         let r = this.rows[i]; if (!r) { const d = document.createElement('div'); d.innerHTML = '<b></b><span></span><i></i>'; T.append(d); r = this.rows[i] = { d, k: '' }; }
-        const g = q.gone ? 'Out' : quali ? (q.done ? (q.pos === 1 ? fmt(q.total) : `+${q.gap.toFixed(3)}`) : q.lap > 0 ? 'On lap' : 'Out lap') : q.pos === 1 ? (q.done ? 'Finished' : `Lap ${Math.max(1, Math.min(q.lap, race.opt.laps))}`) : q.pit ? 'Pit' : Number.isFinite(q.gap) ? `+${q.gap.toFixed(1)}${q.done ? ' \u2691' : ''}` : '', k = q.pos + q.code + g + q.player + q.bot;
+        const g = q.gone ? 'Out' : q.absent ? 'Away' : warm ? (Number.isFinite(q.best) ? fmt(q.best) : q.lap > 0 ? `Lap ${Math.min(q.lap, warm)}` : 'Out lap') : quali ? (q.done ? (q.pos === 1 ? fmt(q.total) : `+${q.gap.toFixed(3)}`) : q.lap > 0 ? 'On lap' : 'Out lap') : q.pos === 1 ? (q.done ? 'Finished' : `Lap ${Math.max(1, Math.min(q.lap, race.opt.laps))}`) : q.pit ? 'Pit' : Number.isFinite(q.gap) ? `+${q.gap.toFixed(1)}${q.done ? ' \u2691' : ''}` : '', k = q.pos + q.code + g + q.player + q.bot;
         if (r.k !== k) { r.k = k; const [a, b, x] = r.d.children; a.textContent = q.pos; b.textContent = q.code; x.textContent = g; r.d.className = 'row' + (q.player ? ' me' : q.bot ? '' : ' human'); }
       });
       while (this.rows.length > Math.min(max, list.length)) this.rows.pop().d.remove();

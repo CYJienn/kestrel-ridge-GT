@@ -113,7 +113,9 @@ export class Driver {
     const grip = this.gripNow();
     let want = T.sample(T.lineV, ahead) * Math.sqrt(grip) * this.skill * this.pace;
     const offLine = Math.abs(p.d - T.sample(T.lineN, s));
-    if (!pitting) want *= 1 - (clamp((offLine - 1.2) * 0.02, 0, 0.11) + 0.025 * beside) * smooth(0.002, 0.01, Math.abs(T.lineK[(i + 12) % T.n]));
+    // Away from the line there is less room for error, in tight corners and in very fast ones.
+    const bend = Math.abs(T.lineK[(i + 12) % T.n]);
+    if (!pitting) want *= 1 - (clamp((offLine - 1.2) * 0.02, 0, 0.11) + 0.025 * beside) * (1 + 0.8 * T.wet) * Math.max(smooth(0.002, 0.01, bend), smooth(4, 11, v * v * bend));
     // Drivers leave a margin while the field is packed together on lap one.
     if (car.entry?.lap <= 1 && race.opt.mode === 'race' && s < T.L * 0.6) want *= 0.965;
     if (car.entry?.done) want *= 0.8;
@@ -157,6 +159,8 @@ export class Driver {
   updatePit(s, i, race) {
     const T = this.track, P = T.pit, rel = T.linS(s), car = this.car;
     if (this.wantPit && !this.inPit && rel > P.from - 170 && rel < P.from + 5) { this.inPit = true; this.needsService = true; }
+    // Pushed past the entry: the wall is in between now. Drive on and come in on the next lap.
+    if (this.inPit && rel > P.laneFrom + 12 && rel < P.laneTo && car.proj.d > 0.6 - P.wallOffset) { this.inPit = this.needsService = false; this.offset = car.proj.d - T.lineN[i]; }
     if (this.inPit && !this.needsService && rel > P.to - 4) { this.inPit = false; this.wantPit = false; this.offset = car.proj.d - T.lineN[i]; }
     return this.inPit && rel > P.from - 30 && rel < P.to + 40;
   }

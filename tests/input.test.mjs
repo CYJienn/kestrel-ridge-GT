@@ -31,7 +31,7 @@ test('holding a gamepad button counts once', () => {
 });
 
 test('keys can be changed, and a key never does two things', () => {
-  const keys = loadKeys(null); assert.deepEqual([keys.up, keys.down, keys.view], [['KeyQ'], ['KeyE'], ['KeyF']]); assert.deepEqual(keys.mirror, ['ShiftLeft']);
+  const keys = loadKeys(null); assert.deepEqual([keys.up, keys.down, keys.view], [['KeyE'], ['KeyQ'], ['KeyF']]); assert.deepEqual(keys.mirror, ['ShiftLeft']);
   const all = Object.values(keys).flat(); assert.equal(new Set(all).size, all.length, 'defaults do not clash');
   assert.equal(assign(keys, 'view', 0, 'KeyR'), 'reset'); assert.deepEqual([keys.view, keys.reset], [['KeyR'], ['KeyF']], 'the two swap');
   assert.equal(assign(keys, 'hand', 1, 'KeyX'), null); assert.deepEqual(keys.hand, ['Space', 'KeyX']);
@@ -43,7 +43,8 @@ test('keys can be changed, and a key never does two things', () => {
 
 test('keys saved before the change get the new ones for shifting and the view', () => {
   const load = (o) => loadKeys({ getItem: () => JSON.stringify(o) }), old = { gas: ['KeyW', 'ArrowUp'], hand: ['KeyB'], up: ['KeyE'], down: ['KeyF'], view: ['KeyG'] };
-  const k = load(old); assert.deepEqual([k.up, k.down, k.view, k.hand], [['KeyQ'], ['KeyE'], ['KeyF'], ['KeyB']], 'the rest stays');
+  const k = load(old); assert.deepEqual([k.up, k.down, k.view, k.hand], [['KeyE'], ['KeyQ'], ['KeyF'], ['KeyB']], 'the rest stays');
+  const v2 = load({ ...old, up: ['KeyQ'], down: ['KeyE'], v: 2 }); assert.deepEqual([v2.up, v2.down, v2.view], [['KeyE'], ['KeyQ'], ['KeyG']], 'the defaults of version 2 are swapped'); assert.deepEqual(load({ ...old, up: ['KeyQ'], down: ['KeyZ'], v: 2 }).up, ['KeyQ'], 'own choices are not');
   assert.deepEqual(load({ ...old, hand: ['KeyQ'] }).view, ['KeyG'], 'a key the player uses for something else is not taken away'); assert.deepEqual(load({ ...old, v: 2 }).view, ['KeyG'], 'later choices count');
 });
 

@@ -1,13 +1,13 @@
 // Which key does what. Players can change every key; the choice is kept in the browser.
-const KEY = 'krgt.keys', V = 2;
+const KEY = 'krgt.keys', V = 3;
 const MOVED = ['up', 'down', 'view']; // got other keys in version 2
-
+const V2 = { up: ['KeyQ'], down: ['KeyE'] }; // version 3 swapped these two
 /** id, label, default keys (up to two), group. */
 export const ACTIONS = [
   ['gas', 'Accelerate', ['KeyW', 'ArrowUp'], 'Driving'], ['brake', 'Brake, reverse', ['KeyS', 'ArrowDown'], 'Driving'], ['left', 'Steer left', ['KeyA', 'ArrowLeft'], 'Driving'], ['right', 'Steer right', ['KeyD', 'ArrowRight'], 'Driving'],
-  ['hand', 'Handbrake', ['Space'], 'Driving'], ['up', 'Shift up', ['KeyQ'], 'Driving'], ['down', 'Shift down', ['KeyE'], 'Driving'], ['reset', 'Back to the track', ['KeyR'], 'Driving'],
+  ['hand', 'Handbrake', ['Space'], 'Driving'], ['down', 'Shift down', ['KeyQ'], 'Driving'], ['up', 'Shift up', ['KeyE'], 'Driving'], ['reset', 'Back to the track', ['KeyR'], 'Driving'],
   ['view', 'Swap view (outside or driver)', ['KeyF'], 'Looking'], ['mirror', 'Rear view (hold)', ['ShiftLeft'], 'Looking'], ['cams', 'Other cameras', ['KeyC'], 'Looking'], ['back', 'Look back, full screen (hold)', ['KeyV'], 'Looking'],
-  ['pause', 'Menu', ['KeyP'], 'Other'], ['debug', 'Telemetry overlay', ['KeyT'], 'Other'], ['biasF', 'Brake bias forward', ['BracketRight'], 'Other'], ['biasR', 'Brake bias back', ['BracketLeft'], 'Other'],
+  ['pause', 'Menu', ['KeyP'], 'Other'], ['yes', 'Ready, or yes to a vote', ['KeyY'], 'Other'], ['debug', 'Telemetry overlay', ['KeyT'], 'Other'], ['biasF', 'Brake bias forward', ['BracketRight'], 'Other'], ['biasR', 'Brake bias back', ['BracketLeft'], 'Other'],
 ];
 export const DEFAULT_KEYS = Object.fromEntries(ACTIONS.map(([id, , keys]) => [id, keys]));
 export const SLOTS = 2;
@@ -22,8 +22,10 @@ export const keyNames = (keys, id, sep = ' or ') => keys[id].map(keyName).join(s
 const store0 = () => { try { return globalThis.localStorage; } catch { return null; } };
 export function loadKeys(store = store0()) {
   let saved = null; try { saved = JSON.parse(store.getItem(KEY)); } catch { /* unreadable or private mode */ }
+  // Whoever had the shift keys of version 2 as they came gets them the new way round.
+  if (saved?.v === 2 && Object.keys(V2).every((id) => JSON.stringify(saved[id]) === JSON.stringify(V2[id]))) for (const id in V2) delete saved[id];
   // Keys saved by version 1 get the new ones for shifting and swapping the view, unless the player uses those keys for something else.
-  if (saved && saved.v !== V && !MOVED.flatMap((id) => DEFAULT_KEYS[id]).some((c) => Object.entries(saved).some(([id, keys]) => !MOVED.includes(id) && Array.isArray(keys) && keys.includes(c)))) for (const id of MOVED) delete saved[id];
+  if (saved && !saved.v && !MOVED.flatMap((id) => DEFAULT_KEYS[id]).some((c) => Object.entries(saved).some(([id, keys]) => !MOVED.includes(id) && Array.isArray(keys) && keys.includes(c)))) for (const id of MOVED) delete saved[id];
   return Object.fromEntries(ACTIONS.map(([id, , keys]) => [id, Array.isArray(saved?.[id]) ? saved[id].filter((c) => typeof c === 'string' && usable(c)).slice(0, SLOTS) : [...keys]]));
 }
 export function saveKeys(keys, store = store0()) { try { store.setItem(KEY, JSON.stringify({ ...keys, v: V })); } catch { /* private mode */ } }

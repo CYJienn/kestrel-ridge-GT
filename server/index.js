@@ -48,6 +48,7 @@ export class RaceRoom extends DurableObject {
       now: () => Date.now(), random: () => Math.random(),
       send: (id, m) => { const ws = this.socks.get(id); if (!ws) return; try { ws.send(m instanceof ArrayBuffer ? m : JSON.stringify(m)); } catch { /* closing */ } },
       close: (id, code) => { const ws = this.socks.get(id); this.socks.delete(id); if (ws) { ws.serializeAttachment({ id: 0 }); try { ws.close(code); } catch { /* closed */ } } },
+      wake: (ms) => setTimeout(() => this.room?.tick(true), ms),
       save: (data) => {
         if (this.saving) return; const put = () => { this.saving = null; this.savedAt = Date.now(); this.ctx.storage.put('room', data); }, wait = this.savedAt + SAVE_EVERY - Date.now();
         if (wait > 0) this.saving = setTimeout(put, wait); else put();

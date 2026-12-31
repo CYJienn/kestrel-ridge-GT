@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Online } from '../src/online.js';
 import { loadSolo, saveSolo } from '../src/net/local.js';
 import { Track } from '../src/sim/track.js';
-import { KESTREL_RIDGE } from '../src/sim/circuit.js';
+import { KESTREL_RIDGE, circuitById } from '../src/sim/circuit.js';
 import { Race, DT } from '../src/sim/race.js';
 import { Recorder } from '../src/sim/replay.js';
 import { DEFAULT_CAR } from '../src/liveries.js';
@@ -11,9 +11,12 @@ import { DEFAULT_CAR } from '../src/liveries.js';
 const track = new Track(KESTREL_RIDGE), soon = () => new Promise((r) => setTimeout(r, 0));
 /** Stands in for the browser's Game: same calls, no graphics, and a driver model at the wheel. */
 class Game {
-  constructor(solo) { this.profile = { name: 'Jien', car: { ...DEFAULT_CAR } }; this.kinds = []; this.results = []; this.net = new Online(this, 'SOLO', solo); }
-  roomChanged() {} finished() {} retired() {} say(t) { this.note = t; } votes() {} roomClosed() { assert.fail('closed'); }
-  sessionStarted(S, opt) { this.kinds.push(S.kind); this.race = new Race(track, opt); this.rec = S.kind === 'race' ? new Recorder(this.race) : null; return this.race; }
+  constructor(solo) { this.profile = { name: 'Jien', car: { ...DEFAULT_CAR } }; this.kinds = []; this.results = []; this.track = track; this.tables = []; this.net = new Online(this, 'SOLO', { solo }); this.net.send({ t: 'loaded', track: 'kestrel' }); }
+  /** A browser gets the map ready as soon as the room asks for it. */
+  roomChanged() { const G = this.net.stage; if (G) { this.stages ??= []; if (this.stages.at(-1) !== G.kind) this.stages.push(G.kind); } if (G?.kind === 'load' && !this.stuck) { this.needTrack(G.track); this.net.send({ t: 'loaded', track: G.track }); } this.onRoom?.(); }
+  needTrack(id) { if (this.track.id !== id) this.track = new Track(circuitById(id)); }
+  cupOver(f) { this.final = f; } halted() {} left() {} returned() {} finished() {} retired() {} say(t) { this.note = t; } votes() {} roomClosed() { assert.fail('closed'); }
+  sessionStarted(S, opt) { this.kinds.push(S.kind); this.race = new Race(this.track, opt); this.rec = S.kind === 'race' ? new Recorder(this.race) : null; return this.race; }
   inControl() { const e = this.race.playerEntry; this.race.autopilot(e, { ...e.ai, skill: 0.93 }); }
   sessionEnded(r) { this.results.push(r); }
   /** `s` seconds of play in steps of `by`, as the frames of the game do it. */
@@ -35,6 +38,16 @@ test('a solo race goes through qualifying, grid, race and results like a room do
   const rows = g.results[0].rows; assert.equal(rows.length, 24); assert.ok(rows.every((q) => q.done)); assert.deepEqual(rows.map((q) => q.id), r.order.map((e) => e.id)); assert.equal(new Set(g.rec.clips().map((c) => c.i)).size, 24, 'a highlight of every car');
   rows.forEach((q, i) => assert.ok(Math.abs(r.order[i].gap - (q.time - rows[0].time)) < 0.01));
   N.send({ t: 'start' }); await soon(); assert.equal(g.race.opt.mode, 'qualify', 'and again');
+});
+
+test('a solo championship: practice lap, two maps, votes, podium and final standings', async () => {
+  const g = new Game({ settings: { max: 5, laps: 1, races: 2, warm: 1, limit: 3 }, levels: ['elite', 'pro', 'amateur', 'rookie'] }), N = g.net; await soon(); g.onRoom = () => { if (N.stage?.kind === 'vote' && !N.stage.picks[N.id]) N.send({ t: 'map', id: 'starling' }); };
+  N.send({ t: 'start' }); await soon(); assert.equal(g.race.opt.warm, 1); assert.equal(g.race.entries.length, 1, 'bots do not practice'); await g.play(250, 0.4, () => g.kinds.length > 1); assert.equal(g.kinds[1], 'qualify'); assert.equal(g.race.entries.length, 5);
+  await g.play(900, 0.4, () => N.room.cup?.done === 1); const one = g.results[0]; assert.equal(one.track, 'kestrel'); assert.deepEqual([one.no, one.of], [1, 2]); const fast = one.rows.find((q) => q.fast); assert.equal(fast.best, Math.min(...one.rows.filter((q) => q.clean && q.done).map((q) => q.best)));
+  assert.deepEqual(one.rows.map((q) => q.pts - (q.fast ? 1 : 0)), [25, 18, 15, 12, 10]);
+  await g.play(1500, 0.4, () => g.final); assert.deepEqual(g.stages, ['result', 'table', 'vote', 'load', 'result', 'podium']); assert.equal(g.results[1].track, 'starling', 'the map that was voted for'); assert.equal(g.track.id, 'starling');
+  const { rows, races } = g.final; assert.equal(races, 2); assert.equal(rows.reduce((a, q) => a + q.pts, 0), 2 * (25 + 18 + 15 + 12 + 10 + 1)); assert.equal(rows.reduce((a, q) => a + q.wins, 0), 2); assert.equal(rows.reduce((a, q) => a + q.pods, 0), 6); assert.ok(rows.every((q, i) => !i || q.pts <= rows[i - 1].pts));
+  assert.equal(N.room.phase, 'lobby');
 });
 
 test('while a solo race is paused, nothing moves and no time runs out', async () => {
