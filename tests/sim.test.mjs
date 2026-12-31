@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Track, SURF } from '../src/sim/track.js';
 import { KESTREL_RIDGE } from '../src/sim/circuit.js';
 import { Vehicle } from '../src/sim/vehicle.js';
-import { Race, DT, LIMITS_PENALTY, RESET_PENALTY } from '../src/sim/race.js';
+import { Race, DT } from '../src/sim/race.js';
 import { Driver } from '../src/sim/ai.js';
 
 const track = new Track(KESTREL_RIDGE);
@@ -102,18 +102,16 @@ test('a pro rival laps cleanly and faster than a rookie', () => {
 });
 
 /** A race that is under way, with the player's car on the road and nobody at its wheel. */
-const underway = (opt = {}) => { const r = new Race(track, { mode: 'race', laps: 3, rivals: 1, seed: 3, ...opt }); while (!r.running) r.step(DT); r.playerEntry.car.place(900, 0, 0, 30); r.drain(); return r; };
-const said = (r, type) => r.drain().filter((e) => e.type === type && e.entry?.player);
+const underway = (opt = {}) => { const r = new Race(track, { mode: 'race', laps: 3, rivals: 1, seed: 3, ...opt }); while (!r.running || !r.playerEntry.released) r.step(DT); r.playerEntry.car.place(900, 0, 0, 30); r.drain(); return r; };
 
-test('leaving the road with all four wheels: three warnings, then 3 seconds', () => {
-  const r = underway(), e = r.playerEntry; const off = (d) => { e.car.place(900, d, 0, 25); r.step(DT); r.step(DT); };
-  for (let n = 1; n <= 8; n++) { off(11); off(0); assert.equal(e.warnings, n); assert.equal(e.penalty, Math.floor(n / 4) * LIMITS_PENALTY, `after ${n}`); } assert.equal(LIMITS_PENALTY, 3);
-  assert.deepEqual(said(r, 'penalty').map((q) => q.add), [3, 3]);
+const RULES = [['race', { mode: 'race' }], ['qualifying', { mode: 'qualify', rivals: undefined, grid: [{ name: 'A', code: 'A', num: 1, player: true, release: 1 }] }]], told = (r) => r.drain().filter((q) => ['limits', 'resets', 'penalty'].includes(q.type) && q.entry.player).map((q) => (q.type === 'penalty' ? `+${q.add}` : q.n));
+for (const [name, opt] of RULES) test(`${name}: three warnings for track limits, then 3 seconds, and again`, () => {
+  const r = underway(opt), e = r.playerEntry, heard = [], was = [], off = (d) => { e.car.place(900, d, 0, 25); r.step(DT); r.step(DT); }; assert.ok(e.player); assert.equal(e.warnings, 0); for (let n = 1; n <= 9; n++) { off(11); off(0); heard.push(...told(r)); was.push(e.penalty); }
+  assert.deepEqual(heard, [1, 2, 3, '+3', 1, 2, 3, '+3', 1]); assert.deepEqual(was, [0, 0, 0, 3, 3, 3, 3, 6, 6]);
 });
-
-test('every reset is a warning, and every third one costs 2 seconds', () => {
-  const r = underway(), e = r.playerEntry; const heard = []; for (let n = 1; n <= 7; n++) { r.recover(e.car); heard.push(...r.drain().filter((q) => q.type === 'resets' || q.type === 'penalty').map((q) => (q.type === 'penalty' ? `+${q.add}` : q.n))); assert.equal(e.penalty, Math.floor(n / 3) * RESET_PENALTY); }
-  assert.deepEqual(heard, [1, 2, '+2', 1, 2, '+2', 1]);
+for (const [name, opt] of RULES) test(`${name}: two warnings for resets, then 2 seconds, and again`, () => {
+  const r = underway(opt), e = r.playerEntry, heard = [], was = []; for (let n = 1; n <= 7; n++) { r.recover(e.car); heard.push(...told(r)); was.push(e.penalty); }
+  assert.deepEqual(heard, [1, 2, '+2', 1, 2, '+2', 1]); assert.deepEqual(was, [0, 0, 2, 2, 2, 4, 4]);
 });
 
 test('resets cost nothing for bots, in practice and after the flag', () => {

@@ -32,9 +32,9 @@ The first command opens your browser to sign in to Cloudflare. The second prints
 2. **Invite.** Copy the link and send it. Friends open it, enter a name, and are in. A six-character room code works too.
 3. **Get ready.** Everyone can paint their car: colors, pattern, finish, wheels and number. All cars drive the same. The host adds bots, which take up places like players do. Bots are numbered: `[Bot 1]` in the menus, `BO1` in the race. Each one has its own level: rookie, amateur, pro or elite. While you wait, **Practice while you wait** gives you the track to yourself, ready or not. The Ready button comes along on the screen.
 4. **Practice laps**, if the host set any: everyone drives 1 to 3 laps to get to know the map. They count for nothing. Bots do not take part.
-5. **Qualifying.** Everyone, bots included, drives one flying lap. The field comes round the last corner in a line, the first player in front, and after a short countdown each driver takes over their own car. The clock starts at the line and stops there one lap later. Every car crosses the line equally fast, so the place in the line does not matter. The others are see-through ghosts, so nobody can knock you off. After one warning, each trip off the road adds 2 seconds. The times set the grid.
+5. **Qualifying.** Everyone, bots included, drives one flying lap. The field comes round the last corner in a line, the first player in front, and after a short countdown each driver takes over their own car. The clock starts at the line and stops there one lap later. Every car crosses the line equally fast, so the place in the line does not matter. The others are see-through ghosts, so nobody can knock you off. The same [penalties](#penalties) as in the race are added to the lap. The times set the grid.
 6. **Grid.** The result is shown for about 13 seconds. The host can skip the wait. So can the players, if more than half of them vote for it.
-7. **Race.** Leaving the track with all four wheels gives a warning. After 3 warnings the next time costs 3 seconds. Going back to the track with Reset gives a warning too, and every third reset costs 2 seconds, also in qualifying. Once the winner is home, a countdown starts. Cars that are not home when it ends are out (DNF).
+7. **Race.** Once the winner is home, a countdown starts. Cars that are not home when it ends are out (DNF).
 8. **Watch.** After finishing you watch the cars that are still racing. Switch between them with the buttons on the screen, the left and right arrows, or A and D.
 9. **Results.** The leaderboard appears for everyone, with highlights of the race next to it, sound included: the start, overtakes, contacts, slides and finishes, with at least one clip of every car. Click a driver to see their clip.
 
@@ -48,6 +48,14 @@ Good to know:
 - **Host**: the host can end a session early from the Esc menu. If the host leaves, the next player takes over.
 - **Late arrivals** watch the race that is on, and drive in the next one.
 - Without that vote the race goes on while you have the menu open.
+
+### Penalties
+
+They are the same in qualifying and in the race. Practice has none.
+
+- **Track limits** (all four wheels off the road): warning 1, warning 2, warning 3, then a 3 second penalty. Then it starts again with warning 1.
+- **Reset** (back to the track): warning 1, warning 2, then a 2 second penalty. Then it starts again with warning 1.
+- **Pit lane speeding**: 5 seconds each time.
 
 ### Championship
 

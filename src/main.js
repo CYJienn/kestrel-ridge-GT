@@ -6,7 +6,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Track } from './sim/track.js';
 import { circuitById, CIRCUITS } from './sim/circuit.js';
-import { Race, DT } from './sim/race.js';
+import { Race, DT, LIMITS, LIMITS_PENALTY, RESETS, RESET_PENALTY } from './sim/race.js';
 import { clamp } from './sim/math.js';
 import { loadPictures, noiseTexture } from './render/textures.js';
 import { createSky, loadPhotoSky } from './render/sky.js';
@@ -409,8 +409,8 @@ class Game {
       else if (e.type === 'line' && mine && quali) H.note(warm ? 'Practice lap 1' : 'Flying lap', 'good', 1800);
       else if (e.type === 'sector' && mine) { const i = e.i, all = Math.min(...this.race.entries.map((q) => q.bestSectors[i])); H.sector(i, e.t <= all + 1e-6 ? 'best' : e.t <= me.bestSectors[i] + 1e-6 ? 'good' : 'slow'); }
       else if (e.type === 'lap' && mine) this.lapDone(e);
-      else if (e.type === 'limits' && mine) H.note(quali && !warm ? 'Track limits. Next time costs 2 seconds' : this.race.opt.mode === 'race' ? `Track limits: warning ${((e.n - 1) % 4) + 1} of 3` : 'Track limits: this lap won\u2019t count', 'warn');
-      else if (e.type === 'resets' && mine) H.note(`Reset: warning ${e.n} of 2. The third one costs 2 seconds`, 'warn', 3000);
+      else if (e.type === 'limits' && mine) H.note(this.race.opt.mode === 'practice' || warm ? 'Track limits: this lap won\u2019t count' : `Track limits: warning ${e.n} of ${LIMITS - 1}${e.n === LIMITS - 1 ? `. Next time costs ${LIMITS_PENALTY} seconds` : ''}`, 'warn', 3000);
+      else if (e.type === 'resets' && mine) H.note(`Reset: warning ${e.n} of ${RESETS - 1}${e.n === RESETS - 1 ? `. Next time costs ${RESET_PENALTY} seconds` : ''}`, 'warn', 3000);
       else if (e.type === 'penalty' && mine) H.note(`${e.why}: ${e.add} second penalty`, 'bad', 3600);
       else if (e.type === 'pit' && mine) H.note('Fuel and tires: hold still', '', 5000); else if (e.type === 'pitdone' && mine) H.note('Go. Pit limiter is on until the exit.', 'good');
       else if (e.type === 'finish' && mine) { H.note(warm ? 'Practice is over. Now the others finish theirs' : quali ? `Qualifying lap ${fmt(me.total)}${me.penalty ? `, with ${me.penalty} s of penalties` : ''}` : `Finished P${me.pos}`, me.pos === 1 ? 'best' : 'good', 4000); this.finishT = 0; this.race.autopilot(me, { ...me.ai, skill: 0.8 }); }

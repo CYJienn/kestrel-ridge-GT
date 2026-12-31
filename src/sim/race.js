@@ -18,9 +18,9 @@ export const LEVELS = { rookie: 0.86, amateur: 0.905, pro: 0.945, elite: 0.98 };
 /** Gaps: a time is noted every STEP metres, from BACK metres before the first line, which is behind the last place on the grid. */
 const STEP = 10, BACK = 220;
 
-/** What a trip off the road with all four wheels costs: in a race every fourth time, in qualifying every time after one warning. */
-export const LIMITS_PENALTY = 3, QUALIFY_PENALTY = 2;
-/** Being put back on the track saves a crash, so every third time costs something as well. */
+/** Off the road with all four wheels: three warnings, then a penalty, and so on, in qualifying as in the race. */
+export const LIMITS = 4, LIMITS_PENALTY = 3;
+/** Being put back on the track: two warnings, then a penalty, and so on. */
 export const RESETS = 3, RESET_PENALTY = 2;
 /** Practice starts here, at speed. */
 const RUN_UP = 260, RUN_SPEED = 45;
@@ -308,9 +308,8 @@ export class Race {
       const off = c.wheels.every((w) => Math.abs(w.surf.d) > w.surf.hw + 0.15) && c.speed > 8;
       if (off && !e.off) {
         e.off = true; e.invalid = true; e.warnings++;
-        const quali = this.opt.mode === 'qualify' && !this.opt.warm, add = quali ? QUALIFY_PENALTY : LIMITS_PENALTY, pen = e.player && (quali ? e.lap === 1 && e.warnings > 1 : this.opt.mode === 'race' && e.warnings % 4 === 0);
-        if (pen) e.penalty += add;
-        this.events.push(pen ? { type: 'penalty', entry: e, why: 'Track limits', add } : { type: 'limits', entry: e, n: e.warnings });
+        const n = e.warnings % LIMITS, pen = e.player && !n && this.opt.mode !== 'practice' && !this.opt.warm; if (pen) e.penalty += LIMITS_PENALTY;
+        this.events.push(pen ? { type: 'penalty', entry: e, why: 'Track limits', add: LIMITS_PENALTY } : { type: 'limits', entry: e, n });
       }
       if (!off && Math.abs(c.proj.d) < T.hw[c.proj.i]) e.off = false;
     }
