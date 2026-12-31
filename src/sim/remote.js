@@ -35,7 +35,7 @@ export class Remote {
   /** `s` is one car from a message, `clock` the race time it was true. */
   receive(s, clock, now) {
     if (clock <= this.heard) return;
-    const first = this.heard === -Infinity, c = this.car; this.heard = clock; this.flags = s.flags;
+    const first = this.heard === -Infinity, c = this.car; this.last = s; this.heard = clock; this.flags = s.flags;
     Object.assign(this.ctl, { steer: s.steer, throttle: s.throttle, brake: s.brake, handbrake: s.flags & FLAG.hand ? 1 : 0 });
     c.fuel = s.fuel; for (const w of c.wheels) w.wear = s.wear;
     if (s.gear !== c.gear && c.shiftT <= 0) { if (s.gear > 0 && c.gear > 0) { c.nextGear = s.gear; c.shiftT = 0.05; c.shifted = Math.sign(s.gear - c.gear); } else c.gear = s.gear; }

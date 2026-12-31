@@ -32,24 +32,25 @@ const FRONT = 200, GAP = 12, SIDE = 1.7, OUT_PACE = 0.95, FROM = 1000, TICK = 0.
 /**
  * Owns every car, the clock, scoring, pit stops and penalties. No rendering in here.
  * With `parked`, the cars stand on the grid for show. Three modes: `race`, `practice` (one car) and `qualify` (one flying lap each, all at the same time, one behind the other and driving through each other).
+ * With `warm`, qualifying is that many practice laps instead, which count for nothing.
  * With `net`, some cars are driven on other computers. Those have `e.remote` set and are only predicted here.
  */
 export class Race {
   constructor(track, opt = {}) {
     this.track = track;
-    this.opt = { mode: 'race', laps: 5, rivals: 11, level: 'pro', wear: 1, seed: 1, playerGrid: null, aiPlayer: false, fuel: null, grid: null, net: false, goAt: null, clock: 0, parked: false, ...opt };
+    this.opt = { mode: 'race', laps: 5, rivals: 11, level: 'pro', wear: 1, seed: 1, playerGrid: null, aiPlayer: false, fuel: null, grid: null, net: false, goAt: null, clock: 0, parked: false, warm: 0, ...opt };
     const o = this.opt, race = o.mode === 'race', R = rng(o.seed * 101 + 7);
     this.time = o.net && race ? Math.max(0, o.clock - (o.goAt ?? 0)) : 0; this.clock = o.clock; this.running = !race; this.lights = 0; this.finished = false;
     this.hold = 1.2; this.goAt = o.parked ? Infinity : race ? o.goAt ?? this.hold + 5 + 0.5 + R() * 1.6 : 0;
     this.events = [];
-    const fuelPerLap = 2.95 * o.wear, specs = o.grid ?? this.#soloGrid(R), count = specs.length;
-    this.startFuel = o.fuel ?? clamp(race ? (o.laps + 1.2) * fuelPerLap : o.mode === 'qualify' ? 2.4 * fuelPerLap : 30, 8, 100);
+    const fuelPerLap = track.fuelLap * o.wear, specs = o.grid ?? this.#soloGrid(R), count = specs.length;
+    this.startFuel = o.fuel ?? clamp(race ? (o.laps + 1.2) * fuelPerLap : o.mode === 'qualify' ? (1.4 + (o.warm || 1)) * fuelPerLap : 30, 8, 100);
     this.entries = specs.map((spec, g) => {
       const car = new Vehicle(track), base = LEVELS[spec.level] ?? LEVELS[o.level] ?? LEVELS.pro, spread = race ? (0.5 - g / Math.max(1, count - 1)) * 0.022 : 0;
       const e = {
         car, player: false, bot: true, grid: g + 1, pos: g + 1, lap: 0, laps: [], best: Infinity, last: 0, lapT: 0, sector: 0, sectors: [0, 0, 0], bestSectors: [Infinity, Infinity, Infinity],
         progress: 0, prevS: 0, gate: 0, warnings: 0, penalty: 0, invalid: false, offT: 0, done: false, total: 0, stops: 0, pit: null, gap: 0,
-        release: 0, released: o.mode !== 'qualify', gone: false, ghostT: 0, remote: null, driver: null, ...spec,
+        release: 0, released: o.mode !== 'qualify', gone: false, absent: false, ghostT: 0, remote: null, driver: null, ...spec,
       };
       car.entry = e; car.fuel = this.startFuel; car.useRate = o.wear; e.box = track.pit.boxes[g % track.pit.boxes.length];
       e.ai = { skill: Math.min(0.995, base + spread + (R() - 0.5) * 0.008), aggression: 0.3 + R() * 0.65, consistency: 0.62 + R() * 0.36, seed: o.seed * 50 + g };
@@ -97,9 +98,24 @@ export class Race {
   release(e) { e.driver = null; e.pit = null; e.remote = new Remote(e.car); Object.assign(e.car.assist, { abs: true, tc: true, esc: false, auto: false }); }
   /** From now on this computer drives this car, starting from where it was last seen. */
   take(e, auto) {
-    e.remote = null; e.pit = null; e.prevS = e.car.proj.s; e.car.assist.auto = true;
+    const going = this.opt.mode === 'race' ? this.clock >= this.goAt : e.released; // by the clock: after a reload no step has been made yet
+    if (e.absent || (!auto && going && this.opt.net)) this.#stand(e, true); // back from being away: drive on from where the car was left
+    e.absent = false; e.remote = null; e.pit = null; e.prevS = e.car.proj.s; e.car.assist.auto = true;
     if (e.stopLaps) e.stopLaps = e.stopLaps.slice(e.stops);
     if (auto) this.autopilot(e); else e.driver = null;
+  }
+  /**
+   * The player of this car is gone, and nobody drives for them. The car stops where it was last heard of and becomes a ghost,
+   * on every computer in the same place, until they are back.
+   */
+  park(e) { if (e.absent) return; e.absent = true; e.driver = null; e.pit = null; if (e.released && !e.done) this.#stand(e, false); }
+  /** Another computer drives this car again. It says where the car is with its next message. */
+  back(e) { if (!e.absent) return; e.absent = false; e.remote?.forget(); }
+  /** Put a car down where it was last heard of, standing still. */
+  #stand(e, solid) {
+    const c = e.car, T = this.track, was = c.proj.s, at = e.remote?.last ?? { x: c.x, z: c.z, yaw: Math.atan2(c.R[2], c.R[8]) }, p = {}, temp = c.wheels.map((w) => [w.wear, w.temp, w.core]);
+    T.project(at.x, at.z, -1, p); const top = (p.d > 0 ? T.barL[p.i] : T.barR[p.i]) - 1.2; c.place(p.s, clamp(p.d, -top, top), wrapAngle(at.yaw - T.worldAt(p.s, p.d).yaw), 0); c.wheels.forEach((w, i) => { [w.wear, w.temp, w.core] = temp[i]; });
+    c.gear = 1; Object.assign(c.ctl, { steer: 0, throttle: 0, brake: 1, handbrake: 1 }); e.progress += T.linS(c.proj.s - was); e.prevS = c.proj.s; e.remote?.forget(); if (solid) e.ghostT = 3;
   }
   /** The race clock belongs to the server. After a long pause (a hidden tab), move on without simulating what was missed. */
   skip(t) { this.clock += t; for (const e of this.entries) { if (!e.done && e.lap > 0 && this.running) e.lapT += t; e.remote?.forget(); } }
@@ -122,13 +138,13 @@ export class Race {
   #ghost(e, dt) {
     const c = e.car;
     if (e.ghostT > 0) { e.ghostT -= dt; if (e.ghostT <= 0 && this.cars.some((o) => o !== c && !o.out && Math.hypot(o.x - c.x, o.z - c.z) < 5)) e.ghostT = 0.1; }
-    c.out = e.gone || this.opt.mode === 'qualify' || (this.opt.net && e.done) || e.ghostT > 0 || !!e.remote?.ghost(this.clock);
+    c.out = e.gone || e.absent || this.opt.mode === 'qualify' || (this.opt.net && e.done) || e.ghostT > 0 || !!e.remote?.ghost(this.clock);
   }
 
   /** The way to the line at the end of the out lap: metres before the line after each tick, and at which tick each car takes its place. */
   #planOutLap() {
-    const T = this.track, d = (this.path = [FROM]); while (d.at(-1) > FRONT) { const at = d.at(-1); d.push(at - T.lineV[Math.floor((T.L - at) / T.ds) % T.n] * OUT_PACE * TICK); }
-    for (const e of this.entries) { e.spot = FRONT + (e.grid - 1) * GAP; const n = d.findIndex((q) => q <= e.spot); e.due = n - (e.spot - d[n]) / (d[n - 1] - d[n]); }
+    const T = this.track, [front, gap] = T.def.queue ?? [FRONT, GAP], d = (this.path = [FROM]); while (d.at(-1) > front) { const at = d.at(-1); d.push(at - T.lineV[Math.floor((T.L - at) / T.ds) % T.n] * OUT_PACE * TICK); }
+    for (const e of this.entries) { e.spot = front + (e.grid - 1) * gap; const n = d.findIndex((q) => q <= e.spot); e.due = n - (e.spot - d[n]) / (d[n - 1] - d[n]); }
   }
   /** Move a car along the end of its out lap. This needs no news from other computers: the clock alone says where everyone is. */
   #outLap(e, dt, clock = this.clock) {
@@ -157,8 +173,8 @@ export class Race {
     for (const e of this.entries) {
       const c = e.car;
       if (e.gone) { c.out = true; continue; }
-      if (!e.released && this.clock >= e.release) this.#release(e);
-      this.#ghost(e, dt); if (!e.released) { this.#outLap(e, dt); continue; }
+      if (!e.released && this.clock >= e.release) { this.#release(e); if (e.absent) this.#stand(e, false); }
+      this.#ghost(e, dt); if (e.absent && e.released) { if (this.running && e.lap > 0 && !e.done) e.lapT += dt; continue; } if (!e.released) { this.#outLap(e, dt); continue; }
       if (e.remote) e.remote.drive(this.clock);
       else if (e.driver) {
         // Drivers think at 60 Hz, half of them on each physics tick.
@@ -172,7 +188,7 @@ export class Race {
     }
     const n = this.cars.length;
     for (let a = 0; a < n; a++) {
-      const A = this.entries[a]; if (A.gone) continue;
+      const A = this.entries[a]; if (A.gone || (A.absent && A.released)) continue;
       collideBarriers(this.cars[a], this.track, this.onHit);
       if (this.cars[a].out) continue;
       for (let b = a + 1; b < n; b++) {
@@ -180,7 +196,7 @@ export class Race {
         collideCars(this.cars[a], this.cars[b], this.onHit, A.remote || B.remote ? 0.04 : Infinity);
       }
     }
-    for (const e of this.entries) if (!e.gone) { this.#score(e, dt); if (e.mark) this.#mark(e); }
+    for (const e of this.entries) if (!e.gone && !e.absent) { this.#score(e, dt); if (e.mark) this.#mark(e); }
     this.rank();
   }
 
@@ -202,7 +218,7 @@ export class Race {
    * and one that a bot drives after a dropout would stop on the track and keep the race from ending.
    */
   #lowFuel(e) {
-    const o = this.opt, perLap = 2.95 * o.wear; if (o.mode !== 'race' || e.lap >= o.laps) return false;
+    const o = this.opt, perLap = this.track.fuelLap * o.wear; if (o.mode !== 'race' || e.lap >= o.laps) return false;
     const toLine = e.lap > 0 ? 1 - e.car.proj.s / this.track.L : 1;
     return e.car.fuel < (toLine + 1) * perLap + 0.5;
   }
@@ -219,7 +235,7 @@ export class Race {
     const near = lane && Math.abs(T.linS(c.proj.s - e.box)) < 3.2 && c.proj.d < T.pit.boxD + 2.4;
     if (!e.pit && near && c.speed < 0.6 && !e.serviced && !e.done && (!D || D.needsService)) {
       const left = this.opt.mode === 'race' ? this.opt.laps - e.lap + 1.2 : 12;
-      const fuelTo = clamp(left * 2.95 * this.opt.wear, 8, 100);
+      const fuelTo = clamp(left * T.fuelLap * this.opt.wear, 8, 100);
       e.pit = { t: 0, tires: 7.5, fuelTo: Math.max(c.fuel, fuelTo) };
       e.pit.need = Math.max(e.pit.tires, (e.pit.fuelTo - c.fuel) / 3.6);
       e.stops++; this.events.push({ type: 'pit', entry: e });
@@ -269,9 +285,9 @@ export class Race {
       }
       e.lap++; e.lapT = 0; e.gate = 0; e.invalid = false; if (e.lap === 1) this.events.push({ type: 'line', entry: e });
       // Everyone drives the full distance, also after the winner is home.
-      const over = this.opt.mode === 'race' ? e.lap > this.opt.laps : this.opt.mode === 'qualify' && e.lap > 1;
+      const over = this.opt.mode === 'race' ? e.lap > this.opt.laps : this.opt.mode === 'qualify' && e.lap > (this.opt.warm || 1);
       if (over && !e.done) {
-        e.done = true; e.total = (this.opt.mode === 'qualify' ? e.last : this.time) + e.penalty;
+        e.done = true; e.total = (this.opt.warm ? (Number.isFinite(e.best) ? e.best : e.last) : this.opt.mode === 'qualify' ? e.last : this.time) + e.penalty;
         if (e.driver && this.opt.net) e.driver.wantPit = true;
         this.events.push({ type: 'finish', entry: e });
         if (e.player) this.finished = true;
@@ -283,7 +299,7 @@ export class Race {
       const off = c.wheels.every((w) => Math.abs(w.surf.d) > w.surf.hw + 0.15) && c.speed > 8;
       if (off && !e.off) {
         e.off = true; e.invalid = true; e.warnings++;
-        const quali = this.opt.mode === 'qualify', add = quali ? QUALIFY_PENALTY : 5, pen = e.player && (quali ? e.lap === 1 && e.warnings > 1 : this.opt.mode === 'race' && e.warnings % 4 === 0);
+        const quali = this.opt.mode === 'qualify' && !this.opt.warm, add = quali ? QUALIFY_PENALTY : 5, pen = e.player && (quali ? e.lap === 1 && e.warnings > 1 : this.opt.mode === 'race' && e.warnings % 4 === 0);
         if (pen) e.penalty += add;
         this.events.push(pen ? { type: 'penalty', entry: e, why: 'Track limits', add } : { type: 'limits', entry: e, n: e.warnings });
       }

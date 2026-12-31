@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Track, SURF, outline } from '../src/sim/track.js';
+import { CIRCUITS, LANDS, circuitById } from '../src/sim/circuit.js';
+import { Race, DT } from '../src/sim/race.js';
+import { CHOICES, readCars } from '../src/net/protocol.js';
+import { packCars, applyCars } from '../src/net/cars.js';
+
+const all = CIRCUITS.map((c) => [c, new Track(c)]);
+
+test('there are eleven different maps, and rooms know all of them', () => {
+  assert.equal(CIRCUITS.length, 11); for (const k of ['id', 'name', 'about', 'theme']) assert.equal(new Set(CIRCUITS.map((c) => c[k])).size, 11, k); assert.deepEqual(CHOICES.track, [...CIRCUITS.map((c) => c.id), 'random']);
+  assert.ok(CIRCUITS.every((c) => LANDS[c.theme])); assert.equal(circuitById('nonsense').id, 'kestrel'); assert.ok(CIRCUITS.every((c) => outline(c).length > 100));
+});
+
+for (const [c, T] of all) test(`${c.name}: the course closes, has room for the pits and does not run into itself`, () => {
+  assert.ok(Math.abs(T.L / 1000 - c.km) < 0.06, `${T.L} m`); assert.ok(Math.abs(T.idealLap - c.par) < 0.3, `ideal lap ${T.idealLap.toFixed(1)} s, noted ${c.par}`);
+  const a = T.worldAt(0, 0), z = T.worldAt(T.L - 0.01, 0); assert.ok(Math.hypot(a.x - z.x, a.z - z.z) < 1); assert.ok(Math.max(...T.grade.map(Math.abs)) < 0.09, 'no steeper than 9%');
+  // Between any two parts of the circuit there is room for the barriers of both.
+  for (let i = 0; i < T.n; i += 8) for (let j = i + 200; j < T.n; j += 8) if (T.n - (j - i) > 200) { const need = Math.max(T.barL[i], T.barR[i]) + Math.max(T.barL[j], T.barR[j]); assert.ok(Math.hypot(T.px[i] - T.px[j], T.pz[i] - T.pz[j]) > need + 10, `${i} m and ${j} m`); }
+  // The pit lane, the grid and the queue for qualifying are on the straight.
+  const P = T.def.pit; for (let s = P.from; s < P.to; s += 10) assert.ok(Math.abs(T.sample(T.k, (s + T.L) % T.L)) < 0.0015, `straight at ${s} m`); assert.ok(T.pit.boxes.every((b) => T.linS(b) > P.laneFrom + 10));
+  for (let s = 0; s < T.L; s += 90) { const p = T.worldAt(s, 0); assert.equal(T.surface(p.x, p.z, -1, {}).type, SURF.ROAD); }
+  if (c.sea) for (let i = 0; i < T.n; i += 5) assert.ok(T.py[i] > c.sea.level + 1, 'the road stays dry');
+});
+
+for (const [c, T] of all) test(`${c.name}: six bots get round, one of them with a pit stop`, () => {
+  const r = new Race(T, { mode: 'race', laps: 3, seed: 3, net: true, goAt: 2, grid: Array.from({ length: 6 }, (_, i) => ({ name: `C${i}`, code: `C${i}`, num: i + 1, level: ['rookie', 'amateur', 'pro', 'elite'][i % 4] })) }); r.entries[2].stopLaps = [1]; let k = 0; // someone who is pushed past the entry comes in a lap later
+  while (!r.entries.every((e) => e.done) && k++ < 120 * 600) { r.step(DT); r.drain(); }
+  assert.ok(r.entries.every((e) => e.done), 'all home'); assert.equal(r.entries[2].stops, 1, 'one stop'); assert.ok(r.entries.every((e) => e.laps.every((l) => l.t > c.par * 0.95 && l.t < c.par * 1.75)), r.entries.map((e) => e.laps.map((l) => l.t.toFixed(0))).join(' '));
+});
+
+test('qualifying starts behind the line on every map, also where the straight is short', () => {
+  for (const [c, T] of all) {
+    const r = new Race(T, { mode: 'qualify', seed: 2, net: true, clock: -2, grid: Array.from({ length: 24 }, (_, i) => ({ name: `C${i}`, code: 'C', num: i + 1, release: 6, level: 'pro' })) }); while (r.clock < 6.05) { r.step(DT); r.drain(); }
+    const at = r.entries.map((e) => -e.progress); assert.ok(at[0] > 100 && at.every((d, i) => !i || d - at[i - 1] > 7), c.name); assert.ok(r.entries.every((e) => Math.abs(e.car.proj.d) < T.hw[e.car.proj.i]), `${c.name}: on the road`); assert.ok(r.entries.every((e) => e.car.speed > 15), c.name);
+  }
+});
+
+const T = all.at(-1)[1], names = (n) => Array.from({ length: n }, (_, i) => ({ name: `C${i}`, code: `C${i}`, num: i + 1, bot: i > 0, player: i === 0 }));
+test('the car of a player who is away stands still as a ghost, and drives on from there', () => {
+  const r = new Race(T, { mode: 'race', laps: 2, seed: 4, net: true, goAt: 2, grid: names(4) }), [me] = r.entries; r.autopilot(me); let hits = 0; const run = (s) => { for (let i = 0; i < s * 120; i++) { r.step(DT); for (const e of r.drain()) if (e.type === 'hit' && (e.car === me.car || e.other === me.car)) hits++; } };
+  run(30); const lap = me.lap, moved = me.progress; r.park(me); assert.equal(me.driver, null); run(1); const { x, z } = me.car, { lapT } = me; assert.ok(me.car.out, 'nobody can hit it'); assert.equal(me.car.speed, 0); hits = 0; run(60); assert.deepEqual([me.car.x, me.car.z, me.lap], [x, z, lap]); assert.equal(hits, 0); assert.ok(Math.abs(me.progress - moved) < 1); assert.ok(me.lapT > lapT + 59, 'the clock goes on');
+  r.take(me, false); r.step(DT); assert.ok(Math.hypot(me.car.x - x, me.car.z - z) < 0.5); assert.ok(me.car.out, 'a ghost for a moment longer'); r.autopilot(me); run(4); assert.ok(!me.car.out, 'solid again'); run(400); assert.ok(me.done); assert.equal(me.laps.length, 2);
+});
+
+test('after a reload the car waits too, however fast it was when the last word came', () => {
+  const opt = { mode: 'race', laps: 2, seed: 4, net: true, goAt: 2 }, r = new Race(T, { ...opt, grid: names(2) }), [me] = r.entries; r.autopilot(me); while (r.clock < 30) { r.step(DT); r.drain(); } const word = packCars(r, 1); assert.ok(me.car.speed > 30);
+  const q = new Race(T, { ...opt, clock: 75, grid: names(2).map((g) => ({ ...g, away: true })) }), [e] = q.entries; applyCars(q, readCars(word)); q.take(e, false); assert.ok(e.car.speed < 0.01); assert.ok(Math.hypot(e.car.x - me.car.x, e.car.z - me.car.z) < 0.1); assert.ok(Math.abs(e.progress - me.progress) < 0.5, `${e.progress} and ${me.progress}`); assert.equal(e.lap, me.lap); for (let i = 0; i < 120 * 3; i++) { Object.assign(e.car.ctl, { throttle: 0, brake: 1, handbrake: 0 }); q.step(DT); } assert.ok(Math.hypot(e.car.x - me.car.x, e.car.z - me.car.z) < 0.5);
+});
+
+test('someone who left before the start of qualifying or the race is picked up where they stand', () => {
+  for (const mode of ['qualify', 'race']) { const r = new Race(T, { mode, laps: 1, seed: 4, net: true, clock: -2, goAt: 3, grid: names(3).map((g) => ({ ...g, release: 4 })) }), [me] = r.entries; r.autopilot(me); r.park(me); while (r.clock < 20) { r.step(DT); r.drain(); } assert.ok(me.car.out && me.car.speed < 0.01, mode); assert.ok(me.progress < 0, mode); r.take(me, false); r.autopilot(me); let k = 0; while (!me.done && k++ < 120 * 200) { r.step(DT); r.drain(); } assert.ok(me.done, mode); }
+});
+
+test('practice laps: as many as asked for, without penalties', () => {
+  const r = new Race(T, { mode: 'qualify', warm: 3, seed: 4, net: true, clock: -2, grid: names(2).map((g) => ({ ...g, release: 4 })) }); for (const e of r.entries) r.autopilot(e); let k = 0; while (!r.entries.every((e) => e.done) && k++ < 120 * 400) { r.step(DT); r.drain(); } assert.deepEqual(r.entries.map((e) => [e.laps.length, e.penalty]), [[3, 0], [3, 0]]); assert.ok(r.entries.every((e) => e.car.fuel > 0.5));
+});

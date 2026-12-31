@@ -15,7 +15,7 @@ export async function loadPhotoSky(url = `${import.meta.env.BASE_URL}sky/day.hdr
   t.userData.horizon = row(0.485); t.userData.zenith = row(0.1); return t;
 }
 
-export function createSky(renderer, scene, time, noise, photo = null, rain = 0) {
+export function createSky(renderer, scene, time, noise, photo = null, rain = 0, haze = [1, 1, 1]) {
   const P = { ...(TIMES[time] ?? TIMES.midday) }; if (rain) { P.power *= 1 - 0.2 * rain; P.fog += 0.00035 * rain; P.exposure *= 1 - 0.06 * rain; P.zenith = P.zenith.map((v, i) => v + ([0.3, 0.34, 0.38][i] - v) * 0.6 * rain); } if (!P.photo) photo = null; if (photo) P.horizon = photo.userData.horizon.map((v) => v * PHOTO_GAIN);
   const dir = new THREE.Vector3(Math.sin(P.az) * Math.cos(P.el), Math.sin(P.el), Math.cos(P.az) * Math.cos(P.el)).normalize();
   const mat = new THREE.ShaderMaterial({
@@ -61,9 +61,9 @@ export function createSky(renderer, scene, time, noise, photo = null, rain = 0) 
   em.uniforms.uNoise.value = noise; em.uniforms.uPhoto.value = photo; em.uniforms.uDisc.value = 0; em.uniforms.uGround.value = 1; em.depthTest = false;
   em.vertexShader = 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }';
   envScene.add(new THREE.Mesh(new THREE.SphereGeometry(10, 48, 24), em));
-  const env = pm.fromScene(envScene, 0, 0.1, 100); pm.dispose();
+  const env = pm.fromScene(envScene, 0, 0.1, 100); pm.dispose(); envScene.children[0].geometry.dispose(); em.dispose();
   scene.environment = env.texture; scene.environmentIntensity = P.env;
-  scene.fog = new THREE.FogExp2(new THREE.Color(...P.horizon), P.fog);
+  scene.fog = new THREE.FogExp2(new THREE.Color(...P.horizon.map((v, i) => v * haze[i])), P.fog);
 
   const sun = new THREE.DirectionalLight(new THREE.Color(...P.sun), P.power);
   sun.castShadow = true; scene.add(sun, sun.target);
@@ -79,6 +79,6 @@ export function createSky(renderer, scene, time, noise, photo = null, rain = 0) 
       sun.shadow.radius = ((c.far - c.near) * P.soft) / (size * 2); // width of the soft edge per unit of depth
       if (c.right !== size) { c.left = c.bottom = -size; c.right = c.top = size; c.near = 20; c.far = 520; c.updateProjectionMatrix(); }
     },
-    dispose() { env.dispose(); },
+    dispose() { env.dispose(); dome.geometry.dispose(); mat.dispose(); },
   };
 }

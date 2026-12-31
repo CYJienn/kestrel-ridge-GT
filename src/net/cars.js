@@ -5,7 +5,7 @@ import { FLAG, writeCars } from './protocol.js';
 export function packCars(race, session) {
   const list = [];
   race.entries.forEach((e, i) => {
-    if (e.remote || e.gone) return; const c = e.car;
+    if (e.remote || e.gone || e.absent) return; const c = e.car;
     const flags = (e.pit ? FLAG.pit : 0) | (e.ghostT > 0 ? FLAG.ghost : 0) | (e.done ? FLAG.done : 0) | (c.ctl.handbrake ? FLAG.hand : 0) | (e.invalid ? FLAG.invalid : 0) | (e.released ? FLAG.released : 0);
     list.push({ i, flags, gear: c.gear, lap: e.lap, gate: e.gate, warnings: e.warnings, stops: e.stops, penalty: e.penalty, x: c.x, z: c.z, yaw: c.yaw, vx: c.vx, vz: c.vz, wy: c.wy, steer: c.ctl.steer, throttle: c.ctl.throttle, brake: c.ctl.brake, progress: e.progress, lapT: e.lapT, fuel: c.fuel, wear: (c.wheels[0].wear + c.wheels[1].wear + c.wheels[2].wear + c.wheels[3].wear) / 4, rpm: c.rpm });
   });
@@ -15,7 +15,7 @@ export function packCars(race, session) {
 /** Take in a message that `readCars` decoded. Cars this browser drives itself are left alone. */
 export function applyCars(race, msg) {
   for (const s of msg.cars) {
-    const e = race.entries[s.i]; if (!e?.remote || e.gone || msg.clock <= e.remote.heard) continue;
+    const e = race.entries[s.i]; if (!e?.remote || e.gone || e.absent || msg.clock <= e.remote.heard) continue;
     // Up to the start of qualifying every computer moves all cars by itself, in the same way.
     if (race.opt.mode === 'qualify' && (!(s.flags & FLAG.released) || race.clock < e.release)) { e.remote.heard = msg.clock; continue; }
     if (s.flags & FLAG.released) e.released = true;

@@ -7,8 +7,11 @@ const V = () => new THREE.Vector3();
 
 export class CameraRig {
   constructor(track) {
-    this.cam = new THREE.PerspectiveCamera(58, 1, 0.08, 9000); this.track = track; this.view = 'chase'; this.yaw = 0; this.pitch = 0; this.fov = 58; this.shake = 0; this.first = true; this.zoom = 1; this.t = 0; this.gx = 0; this.gz = 0; this.gy = 0;
-    this.spots = [];
+    this.cam = new THREE.PerspectiveCamera(58, 1, 0.08, 9000); this.view = 'chase'; this.yaw = 0; this.pitch = 0; this.fov = 58; this.shake = 0; this.first = true; this.zoom = 1; this.t = 0; this.gx = 0; this.gz = 0; this.gy = 0;
+    this.setTrack(track);
+  }
+  setTrack(track) {
+    this.track = track; this.spot = null; this.spots = [];
     for (let s = 40; s < track.L; s += 190) { const i = Math.floor(s / track.ds) % track.n, side = track.pitOn[i] ? 1 : track.lineK[i] > 0 ? -1 : 1, d = side * ((side > 0 ? track.barL[i] : track.barR[i]) + 1.2), p = track.worldAt(s, d); this.spots.push({ s, p: new THREE.Vector3(p.x, track.visualHeight(i, d, p.x, p.z) + 3.4 + ((s * 7) % 3), p.z) }); }
   }
   cut() { this.first = true; }

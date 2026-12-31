@@ -1,4 +1,5 @@
 import { clamp, lerp, smooth, noise2, fbm } from './math.js';
+import { LANDS } from './circuit.js';
 
 export const SURF = { ROAD: 0, CURB: 1, GRASS: 2, GRAVEL: 3, RUNOFF: 4, PIT: 5 };
 
@@ -43,6 +44,9 @@ function filletPolygon(corners, start) {
   }
   return out.slice(best).concat(out.slice(0, best));
 }
+
+/** The course as a list of map points, about every `step` metres. Much quicker than a whole Track. */
+export const outline = (def, step = 20) => resample(filletPolygon(def.corners, def.start), step).pts;
 
 function resample(pts, target) {
   const n = pts.length, cum = [0];
@@ -96,13 +100,14 @@ function periodicCubic(knots, n) {
 export class Track {
   constructor(def, { wet = 0, rain = 0 } = {}) {
     this.def = def;
-    this.name = def.name;
+    this.name = def.name; this.id = def.id; this.land = LANDS[def.theme] ?? LANDS.forest;
     this.#centreline(def);
     this.#profile(def);
     this.#edges(def);
     this.#terrain();
     this.#racingLine();
     this.setWet(wet, rain);
+    this.fuelLap = 0.70325e-3 * this.L * (def.thirst ?? 1); // litres that a lap needs, with a little to spare
     this.sectors = [this.L / 3, (2 * this.L) / 3].map((s) => Math.round(s));
   }
 
@@ -145,18 +150,18 @@ export class Track {
   }
 
   #edges(def) {
-    const n = this.n, P = def.pit;
+    const n = this.n, P = def.pit, base = def.bar ?? 11.5, most = def.run ?? 17, [w0, w1] = def.wide ?? [P.from - 10, def.straight[1]];
     const lin = (s) => { const v = mod(s, this.L); return v > this.L / 2 ? v - this.L : v; };
     this.hw = smoothRing(Array.from({ length: n }, (_, i) => {
       const s = lin(i * this.ds);
-      return s > -480 && s < 460 ? def.straightHalfWidth : def.halfWidth;
+      return s > w0 && s < w1 ? def.straightHalfWidth : def.halfWidth;
     }), 25, 2);
 
     // Curbs hug the inside of a corner and the outside where cars run wide.
     const ks = smoothRing(this.k, 8, 2);
     const cl = new Float64Array(n), cr = new Float64Array(n);
     const gl = new Float64Array(n), gr = new Float64Array(n);
-    const bl = new Float64Array(n).fill(11.5), br = new Float64Array(n).fill(11.5);
+    const bl = new Float64Array(n).fill(base), br = new Float64Array(n).fill(base);
     for (let i = 0; i < n; i++) {
       const k = ks[i], a = Math.abs(k);
       if (a < 0.0045) continue;
@@ -165,11 +170,11 @@ export class Track {
       inside[i] = 1;
       for (let j = 6; j < 48; j++) outside[(i + j) % n] = Math.max(outside[(i + j) % n], a > 0.007 ? 1 : 0);
       for (let j = 20; j < 45; j++) outside[mod(i - j, n)] = Math.max(outside[mod(i - j, n)], a > 0.012 ? 1 : 0);
-      const run = clamp(a * 1500, 0, 17);
+      const run = clamp(a * 1500, 0, most);
       for (let j = -30; j < 70; j++) {
         const q = mod(i + j, n);
-        bOut[q] = Math.max(bOut[q], 11.5 + run);
-        if (a > 0.0085) gOut[q] = 1;
+        bOut[q] = Math.max(bOut[q], base + run);
+        if (a > 0.0085 && !def.street) gOut[q] = 1;
       }
       bIn[i] = Math.min(bIn[i], 0.62 / a);
     }
@@ -190,12 +195,12 @@ export class Track {
       this.pitOn[i] = 1;
       this.pitD[i] = -lerp(this.hw[i] - 2.4, P.offset, t);
       if (s > P.laneFrom + 8 && s < P.laneTo - 8) this.pitWall[i] = 1;
-      this.barR[i] = Math.max(this.barR[i], lerp(11.5, P.offset + 11, smooth(0, 0.6, t)));
+      this.barR[i] = Math.max(this.barR[i], lerp(base, P.offset + 11, smooth(0, 0.6, t)));
       this.curbR[i] = 0;
       this.gravR[i] *= 1 - smooth(0, 0.2, t);
     }
     this.barR = S(this.barR, 6);
-    this.pit = { ...P, boxes: Array.from({ length: 24 }, (_, i) => mod(P.laneTo - 45 - i * 21, this.L)), boxD: -(P.offset + 5.6) };
+    this.pit = { ...P, boxes: Array.from({ length: 24 }, (_, i) => mod(P.laneTo - 45 - i * P.gap, this.L)), boxD: -(P.offset + 5.6) };
     this.linS = lin;
   }
 
@@ -230,10 +235,24 @@ export class Track {
       if (d2 < dm) dm = d2;
     }
     const dist = Math.sqrt(dm);
-    const far = smooth(45, 420, dist), mid = smooth(18, 90, dist);
-    const h = sh / sw + mid * (fbm(x / 95, z / 95, 3) - 0.5) * 7
-      + far * (fbm(x / 520 + 3, z / 520 + 8, 4) - 0.32) * 95
-      + smooth(700, 2600, dist) * fbm(x / 1300 - 4, z / 1300 + 2, 4) * 330;
+    const far = smooth(45, 420, dist), mid = smooth(18, 90, dist), A = this.land;
+    let h = sh / sw + mid * (fbm(x / 95, z / 95, 3) - 0.5) * A.near;
+    if (A.form === 'mesa') {
+      // Flat tops and steep sides, small ones nearby and large ones on the horizon.
+      const f = fbm(x / 430 + 3, z / 430 + 8, 3), g = fbm(x / 1150 + 5, z / 1150 - 3, 3);
+      h += smooth(60, 200, dist) * (46 * smooth(0.5, 0.55, f) + 38 * smooth(0.6, 0.64, f) + 9 * (f - 0.4)) + smooth(650, 1300, dist) * (190 * smooth(0.5, 0.54, g) + 120 * smooth(0.59, 0.62, g));
+    } else if (A.form === 'peaks') {
+      const r = 1 - Math.abs(2 * fbm(x / 1500 - 4, z / 1500 + 2, 5) - 1);
+      h += far * (fbm(x / 420 + 3, z / 420 + 8, 4) - 0.3) * A.hill + smooth(350, 2400, dist) * r ** 3 * A.far;
+    } else {
+      h += far * (fbm(x / 520 + 3, z / 520 + 8, 4) - 0.32) * A.hill + smooth(700, 2600, dist) * fbm(x / 1300 - 4, z / 1300 + 2, 4) * A.far;
+      if (A.form === 'cone') { const [cx, cz] = this.def.cone, r = Math.hypot(x - cx, z - cz); h += smooth(120, 500, dist) * (620 * Math.exp(-r / 430) * smooth(0, 150, r + 45) - 60 * (1 - smooth(60, 120, r))); }
+    }
+    const S = this.def.sea;
+    if (S) { // the land runs out into the sea, on one side or all around
+      const u = (S.dir ? (x - this.def.start[0]) * S.dir[0] + (z - this.def.start[1]) * S.dir[1] : dist) + (S.at[1] - S.at[0] > 20 ? (fbm(x / 170 + 2, z / 170 + 6, 3) - 0.5) * 70 : 0);
+      h = lerp(h, S.level - 14, smooth(S.at[0], S.at[1], u) * smooth(35, 70, dist));
+    }
     return { h, dist };
   }
 

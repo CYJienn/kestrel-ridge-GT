@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { THEMES } from './themes.js';
 import { WATER, WATER_GLSL, MIRROR_GLSL } from './water.js';
 
 const mod = (a, n) => ((a % n) + n) % n;
@@ -7,19 +8,39 @@ const SHADE = /* glsl */ `
   uniform sampler2D uNoise, uFine, uMacro; uniform float uLen, uWet, uPitWall;
   ${WATER_GLSL}
   ${MIRROR_GLSL}
-  varying vec3 vW;
+  varying vec3 vW; varying float vUp; uniform vec3 uLand[9]; uniform vec4 uLook; uniform float uSea;
   #ifdef TRACK
   varying vec4 vA, vB; varying vec2 vC;
   #endif
-  float gRough = .95; vec3 gBump = vec3(0.); float gSpec = 1., gFilm = 0., gPool = 0., gH = .5, gStain = .5;
+  float gRough = .95; vec3 gBump = vec3(0.), gGlow = vec3(0.); float gSpec = 1., gFilm = 0., gPool = 0., gH = .5, gStain = .5;
   vec4 N(vec2 p){ return texture2D(uNoise, p); }
   float band(float x, float a, float b, float w){ return smoothstep(a - w, a + w, x) * (1. - smoothstep(b - w, b + w, x)); }
   vec3 grass(vec2 p){
     vec4 a = N(p * .0131), b = N(p * .083), c = N(p * .71);
-    vec3 g = mix(vec3(.045, .078, .016), vec3(.105, .135, .036), clamp(a.g * 1.5 - .35, 0., 1.));
-    g = mix(g, vec3(.17, .15, .06), smoothstep(.6, .86, b.g * .6 + a.g * .55) * .55);
-    g *= .62 + .55 * c.r + .28 * (b.r - .5);
-    gBump = vec3(c.r - .5, 0., N(p * .71 + .37).r - .5) * .75; gRough = .96; gSpec = .35;
+    vec3 g = mix(uLand[0], uLand[1], clamp(a.g * 1.5 - .35, 0., 1.));
+    g = mix(g, uLand[2], smoothstep(.6, .86, b.g * .6 + a.g * .55) * .55);
+    #ifndef TRACK
+    if (uLook.z > .5 && uLook.z < 1.5) { // fields: crops, stubble, plowed earth and strips of flowers, with a green lane between them
+      vec2 q = mat2(.94, .34, -.34, .94) * p / vec2(230., 150.), f = fract(q), id = floor(q); float h = fract(sin(dot(id, vec2(127.1, 311.7))) * 43758.5), k = fract(h * 57.3), row = .5 + .5 * sin(f.y * 150. * 2.1), e = min(min(f.x, 1. - f.x) * 230., min(f.y, 1. - f.y) * 150.);
+      vec3 crop = h < .3 ? vec3(.07, .14, .025) : h < .52 ? vec3(.36, .27, .085) : h < .68 ? vec3(.105, .068, .04) : h < .82 ? vec3(.17, .2, .05) : (k < .33 ? vec3(.55, .05, .05) : k < .66 ? vec3(.6, .42, .03) : vec3(.42, .09, .3));
+      float strips = step(.82, h); crop = mix(crop, vec3(.07, .13, .025), strips * step(.5, fract(f.y * 9.)) * .8); g = mix(g, crop * (.8 + .3 * row), smoothstep(3., 6., e));
+    }
+    #endif
+    if (uLook.z > 1.5 && uLook.z < 2.5) g *= 1. + .13 * smoothstep(-.15, .15, sin(dot(p, vec2(.35, .2)))) - .065;
+    g *= mix(.62 + .55 * c.r + .28 * (b.r - .5), .88 + .16 * c.r + .1 * (b.r - .5), uLook.w);
+    gBump = vec3(c.r - .5, 0., N(p * .71 + .37).r - .5) * .75 * (1. - .55 * uLook.w); gRough = .96 - .16 * uLook.w; gSpec = .35;
+    #ifndef TRACK
+    if (uLook.z > 3.5) { // lava still glows in the cracks
+      float v = abs(N(p * .0093 + .2).g * .7 + b.g * .3 - .52), w = .5 + .5 * N(p * .33).r; float crack = 1. - smoothstep(.0, .016, v * (.7 + w)); g *= 1. - .6 * (1. - smoothstep(.01, .05, v)); gGlow = vec3(3.2, .55, .05) * crack * crack * smoothstep(.45, .62, N(p * .0021 + .6).g) * w;
+    }
+    #endif
+    if (uLook.z > 2.5 && uLook.z < 3.5) { // paving stones
+      vec2 q = p / 1.6, f = abs(fract(q) - .5); float j = smoothstep(.485, .47, max(f.x, f.y)), t = fract(sin(dot(floor(q), vec2(12.9, 78.2))) * 43758.5); g *= mix(.6, .92 + .16 * t, j); gBump *= .25; gRough = .85; gSpec = .7;
+    }
+    float beach = 1. - smoothstep(uSea + uLook.y - .9, uSea + uLook.y + .5, vW.y + (b.g - .5) * 1.8);
+    if (uLook.y > 0. && beach > 0.) { float wet = 1. - smoothstep(uSea + .15, uSea + .9, vW.y); g = mix(g, uLand[6] * (.8 + .28 * c.r) * mix(1., .5, wet), beach); gRough = mix(gRough, mix(.95, .45, wet), beach); gBump *= 1. - .5 * beach; }
+    float steep = (1. - smoothstep(.8, .9, vUp + (b.g - .5) * .08)) * uLook.x;
+    if (steep > 0.) { float band = .5 + .5 * sin(vW.y * .55 + b.g * 5. + a.g * 7.); g = mix(g, mix(uLand[4], uLand[5], band * band) * (.7 + .6 * c.r), steep); gRough = mix(gRough, .92, steep); }
     return g;
   }
   // Two copies of the asphalt, turned and scaled differently, trade places so no repeat shows.
@@ -52,10 +73,10 @@ const SHADE = /* glsl */ `
     if (past > -w) {
       col = grass(p);
       // Worn verge beside the tarmac
-      col = mix(col, vec3(.13, .105, .062) * (.7 + .6 * N(p * .9).r), (1. - smoothstep(.1, 1.7, past + N(p * .21).g * 1.4 - .4)) * .72);
+      col = mix(col, uLand[3] * (.7 + .6 * N(p * .9).r), (1. - smoothstep(.1, 1.7, past + N(p * .21).g * 1.4 - .4)) * .72);
       if (grav > .5) {
         vec4 q = N(p * .92), r = N(p * .06);
-        vec3 gr = mix(vec3(.3, .25, .17), vec3(.44, .385, .285), q.b) * (.72 + .5 * r.g) * (.78 + .4 * N(p * 2.7).b);
+        vec3 gr = mix(uLand[7], uLand[8], q.b) * (.72 + .5 * r.g) * (.78 + .4 * N(p * 2.7).b);
         vec3 gb = gBump; float t = smoothstep(3.4 - w, 3.4 + w, past);
         col = mix(tarmac(p, 1.22), gr, t); if (t > .5) { gBump = vec3(q.b - N(p * .92 + vec2(.006, 0.)).b, 0., q.b - N(p * .92 + vec2(0., .006)).b) * 2.6; gRough = 1.; gSpec = .3; }
       }
@@ -121,11 +142,12 @@ const SHADE = /* glsl */ `
 export function groundMaterial(noise, track, isTrack) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
   m.defines = { ...m.defines, ...(isTrack ? { TRACK: 1 } : {}) };
+  const look = THEMES[track.def.theme];
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, WATER, { uNoise: { value: noise }, uLen: { value: track.L }, uWet: { value: track.wet }, uPitWall: { value: track.pit.wallOffset } });
+    Object.assign(s.uniforms, WATER, { uLand: { value: look.ground.map((c) => new THREE.Vector3(...c)) }, uLook: { value: new THREE.Vector4(...look.look) }, uSea: { value: track.def.sea?.level ?? -1e4 }, uNoise: { value: noise }, uLen: { value: track.L }, uWet: { value: track.wet }, uPitWall: { value: track.pit.wallOffset } });
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vW;\n${isTrack ? 'attribute vec4 aA, aB; attribute vec2 aC; varying vec4 vA, vB; varying vec2 vC;' : ''}`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvW = (modelMatrix * vec4(position, 1.)).xyz;${isTrack ? 'vA = aA; vB = aB; vC = aC;' : ''}`);
+      .replace('#include <common>', `#include <common>\nvarying vec3 vW; varying float vUp;\n${isTrack ? 'attribute vec4 aA, aB; attribute vec2 aC; varying vec4 vA, vB; varying vec2 vC;' : ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvW = (modelMatrix * vec4(position, 1.)).xyz; vUp = normal.y;${isTrack ? 'vA = aA; vB = aB; vC = aC;' : ''}`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\n${SHADE}`)
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = clamp(ground(), 0., 1.);')
@@ -133,6 +155,7 @@ export function groundMaterial(noise, track, isTrack) {
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(gRough + length(vViewPosition) * .0004 * gFilm, .03, 1.);')
       .replace('#include <normal_fragment_maps>', `float bf = 1. / (1. + length(vViewPosition) * .045);
         normal = normalize(normal + (viewMatrix * vec4(gBump * bf, 0.)).xyz);`)
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += gGlow;')
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= gSpec;')
       .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
         #ifdef TRACK
@@ -143,7 +166,7 @@ export function groundMaterial(noise, track, isTrack) {
         if (gPool > .01) reflectedLight.directDiffuse += directLight.color * diffuseColor.rgb * (caustic(vW.xz * 1.5) * (.05 + 1.2 * smoothstep(.35, .7, N(vW.xz * .21).g)) - .06) * gPool * saturate(dot(geometryViewDir, normalize(vNormal)) * 2.2) / (1. + dot(vViewPosition, vViewPosition) * .0012);
         #endif`);
   };
-  m.customProgramCacheKey = () => (isTrack ? 'ground-track-2' : 'ground-wild-2');
+  m.customProgramCacheKey = () => (isTrack ? 'ground-track-4' : 'ground-wild-4');
   return m;
 }
 
@@ -207,8 +230,8 @@ export function buildTerrain(track, noise) {
   const warp = (u, h) => { const t = u * 2 - 1, e = Math.abs(t); return Math.sign(t) * (e < 0.5 ? e * 2 * h : h + ((e - 0.5) * 2) ** 1.7 * 4200); };
   for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) {
     const q = j * M + i, x = cx + warp(i / (M - 1), hx), z = cz + warp(j / (M - 1), hz);
-    const inside = Math.abs(x - cx) < hx - 26 && Math.abs(z - cz) < hz - 26;
-    fp[q * 3] = x; fp[q * 3 + 1] = inside ? -30 : track.wildHeight(x, z).h; fp[q * 3 + 2] = z;
+    const deep = Math.min(hx - Math.abs(x - cx), hz - Math.abs(z - cz)); // metres inside the fine grid. The two overlap a little, so there is no ditch between them
+    fp[q * 3] = x; fp[q * 3 + 1] = deep > 75 ? -30 : track.wildHeight(x, z).h - (deep > 0 ? 1.4 : 0); fp[q * 3 + 2] = z;
     if (i < M - 1 && j < M - 1) fi.push(q, q + M, q + 1, q + 1, q + M, q + M + 1);
   }
   far.setAttribute('position', new THREE.BufferAttribute(fp, 3)); far.setIndex(fi); far.computeVertexNormals();

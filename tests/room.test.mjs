@@ -1,16 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RoomCore } from '../server/room.js';
+import { RoomCore, table } from '../server/room.js';
 import { VERSION, writeCars } from '../src/net/protocol.js';
 
 /** A room with a clock we can turn, and players who only listen. */
 function open(settings = {}) {
   const box = new Map(), io = { t: 1e6, now: () => io.t, random: () => 0.5, send: (id, m) => { (box.get(id) ?? box.set(id, []).get(id)).push(m); }, close: (id, code) => io.send(id, { closed: code }), save: (d) => { io.saved = JSON.stringify(d); } };
   const room = RoomCore.create(io, 'ABC234', settings);
-  const join = (name, token = `token-${name}`) => { const r = room.join({ t: 'hello', v: VERSION, token, name, car: {} }); if (r.id) room.welcome(r.id); return r.id ?? r; };
+  const join = (name, token = `token-${name}`) => { const r = room.join({ t: 'hello', v: VERSION, token, name, car: {} }); if (r.id) { room.welcome(r.id); load(r.id, 'kestrel'); } return r.id ?? r; };
+  const load = (id, track) => room.message(id, { t: 'loaded', track }); // the browser has this map ready
   const last = (id, t) => box.get(id)?.filter((m) => m.t === t).at(-1);
   const wait = (s, ...ids) => { for (let k = 0; k < s; k++) { io.t += 1000; for (const id of ids) room.message(id, { t: 'ping', c: 0 }); } };
-  return { room, io, box, join, last, wait };
+  return { room, io, box, join, last, wait, load };
 }
 const state = (n, idx, progress = 0) => writeCars(idx.map((i) => ({ i, flags: 0, gear: 1, lap: 1, gate: 0, warnings: 0, stops: 0, penalty: 0, x: 0, z: 0, yaw: 0, vx: 0, vz: 0, wy: 0, steer: 0, throttle: 0, brake: 0, progress, lapT: 0, fuel: 10, wear: 0, rpm: 3000 })), n, 5);
 const S = (r) => r.room.data.session, idx = (r, id) => S(r).entries.findIndex((e) => e.id === id);
@@ -54,17 +55,18 @@ test('car states are passed on only from the browser that drives those cars', ()
   r.room.binary(a, state(n, [0])); assert.equal(got(), 1); r.room.binary(a, state(n, [1])); r.room.binary(a, state(n + 1, [0])); r.room.binary(a, new ArrayBuffer(3)); assert.equal(got(), 1);
 });
 
-test('when someone drops out, another browser drives their car until they are back', () => {
-  const r = open(), a = r.join('Ana'), b = r.join('Ben'); r.room.message(a, { t: 'bot', n: 1 }); r.room.message(a, { t: 'start' });
-  r.room.drop(a); assert.deepEqual(r.room.runners, [b, b, b]); assert.deepEqual(r.last(b, 'run').r, [b, b, b]);
-  r.room.binary(b, state(S(r).n, [0, 1, 2])); r.box.set(a, []); assert.equal(r.join('Ana'), a, 'same seat'); assert.deepEqual(r.room.runners, [a, b, a]);
-  assert.deepEqual(r.box.get(a).map((m) => (m instanceof ArrayBuffer ? 'cars' : m.t)).filter((t) => t !== 'room'), ['welcome', 'session', 'cars', 'run', 'run']); assert.equal(r.room.data.host, a);
-  r.room.message(a, { t: 'away', on: true }); assert.deepEqual(r.room.runners, [b, b, b], 'a hidden tab hands over too');
+test('when someone drops out, nobody drives their car until they are back; another browser takes the bots', () => {
+  const r = open(), a = r.join('Ana'), b = r.join('Ben'); r.room.message(a, { t: 'bot', n: 1 }); r.room.message(a, { t: 'start' }); r.room.binary(a, state(S(r).n, [0, 2], 400));
+  r.room.drop(a); assert.deepEqual(r.room.runners, [0, b, b]); assert.deepEqual(r.last(b, 'run').r, [0, b, b]);
+  r.room.binary(b, state(S(r).n, [0])); assert.equal(r.box.get(a).filter((m) => m instanceof ArrayBuffer).length, 0, 'nobody else may move it');
+  r.room.binary(b, state(S(r).n, [1, 2])); r.box.set(a, []); assert.equal(r.join('Ana'), a, 'same seat'); assert.deepEqual(r.room.runners, [a, b, a]);
+  assert.deepEqual(r.box.get(a).map((m) => (m instanceof ArrayBuffer ? 'cars' : m.t)).filter((t) => t !== 'room'), ['welcome', 'session', 'cars', 'cars', 'run', 'run'], 'also where their own car was'); assert.equal(r.room.data.host, a);
+  r.room.message(a, { t: 'away', on: true }); assert.deepEqual(r.room.runners, [0, b, b], 'the same with a hidden tab');
 });
 
 test('a browser that goes silent or stops driving does not hold up the race', () => {
   const r = open(), a = r.join('Ana'), b = r.join('Ben'); r.room.message(a, { t: 'start' }); r.io.t = S(r).base; const drive = (id, s) => { for (let k = 0; k < s; k++) { r.io.t += 1000; r.room.binary(id, state(S(r).n, r.room.runners.flatMap((v, i) => (v === id ? [i] : [])))); } };
-  r.room.message(a, { t: 'ping', c: 0 }); drive(b, 6); assert.ok(r.room.seat(a).away, 'connected but not driving'); assert.deepEqual(r.room.runners, [b, b]);
+  r.room.message(a, { t: 'ping', c: 0 }); drive(b, 6); assert.ok(r.room.seat(a).away, 'connected but not driving'); assert.deepEqual(r.room.runners, [0, b]);
   r.room.message(a, { t: 'away', on: false }); assert.deepEqual(r.room.runners, [a, b], 'and back');
   drive(b, 3); assert.equal(r.room.seat(a).away, false); drive(b, 160); assert.equal(r.room.seat(a).online, false, 'no word at all'); assert.equal(r.box.get(a).at(-1).closed, 4010); assert.ok(r.room.seat(b).online);
 });
@@ -73,10 +75,18 @@ test('a player in a hidden tab keeps the place in the lobby', () => {
   const r = open(), a = r.join('Ana'), b = r.join('Ben'); r.room.message(a, { t: 'away', on: true }); r.wait(120, b); assert.ok(r.room.seat(a).online); assert.equal(r.room.data.host, a);
 });
 
-test('someone who leaves is out, and does not hold up the race', () => {
+test('someone the host removes is out, and does not hold up the race', () => {
   const r = open({ laps: 1 }), a = r.join('Ana'), b = r.join('Ben'), c = r.join('Cho'); r.room.message(a, { t: 'start' }); finish(r, [[a, 101], [b, 99], [c, 103]]);
-  r.room.message(a, { t: 'leave' }); assert.equal(r.room.data.host, b, 'the host role moves on'); assert.equal(r.last(b, 'gone').i, idx(r, a));
-  r.io.t = S(r).base + S(r).goAt * 1000 + 100e3; finish(r, [[b, 100], [c, 101]]); const rows = r.last(b, 'results').results.rows; assert.deepEqual(rows.map((q) => q.done), [true, true, false]); assert.equal(rows[2].name, 'Ana');
+  r.room.message(a, { t: 'kick', id: c }); assert.equal(r.last(b, 'gone').i, idx(r, c));
+  r.io.t = S(r).base + S(r).goAt * 1000 + 100e3; finish(r, [[b, 100], [a, 101]]); const rows = r.last(b, 'results').results.rows; assert.deepEqual(rows.map((q) => q.done), [true, true, false]); assert.equal(rows[2].name, 'Cho');
+});
+
+test('whoever leaves during a race can come back to the same car, and does not hold up the others for long', () => {
+  const r = open({ laps: 1 }), a = r.join('Ana'), b = r.join('Ben'); r.room.message(a, { t: 'start' }); finish(r, [[a, 101], [b, 99]]); const n = S(r).n;
+  r.room.message(a, { t: 'leave' }); assert.equal(r.room.data.host, b, 'the host role moves on'); assert.deepEqual(r.room.runners, [b, 0]); assert.equal(r.room.info().players, 1); assert.equal(r.last(b, 'gone'), undefined);
+  assert.equal(r.join('Ana'), a); assert.deepEqual(r.room.runners, [b, a]); assert.equal(S(r).n, n, 'still the same race'); r.room.drop(a);
+  const home = S(r).base + S(r).goAt * 1000 + 100e3; r.io.t = home; r.room.message(b, { t: 'ping', c: 0 }); finish(r, [[b, 100]]); assert.equal(S(r).endAt, home + 30e3, 'half a minute to come back');
+  r.join('Ana'); assert.equal(S(r).endAt, home + 180e3, 'back: the usual time counts again'); r.room.drop(a); r.wait(31, b); assert.equal(r.room.phase, 'lobby'); assert.deepEqual(r.last(b, 'results').results.rows.map((q) => q.done), [true, false]);
 });
 
 test('the host can end a session early', () => {
@@ -87,7 +97,7 @@ test('the host can end a session early', () => {
 });
 
 test('a slow qualifying lap runs out of time', () => {
-  const r = open(), a = r.join('Ana'), b = r.join('Ben'); r.room.message(a, { t: 'start' }); finish(r, [[b, 99]]); r.wait(200, a, b); assert.equal(r.room.phase, 'qualify'); r.wait(80, a, b); assert.equal(r.room.phase, 'race'); assert.equal(S(r).entries[0].id, b);
+  const r = open(), a = r.join('Ana'), b = r.join('Ben'); r.room.message(a, { t: 'start' }); const drive = (s) => { for (let k = 0; k < s; k++) { r.io.t += 1000; if (S(r).kind === 'qualify') r.room.binary(a, state(S(r).n, [0])); r.room.message(b, { t: 'ping', c: 0 }); } }; finish(r, [[b, 99]]); drive(200); assert.equal(r.room.phase, 'qualify'); drive(80); assert.equal(r.room.phase, 'race'); assert.equal(S(r).entries[0].id, b);
 });
 
 test('an absent host is replaced, and empty seats are cleared in the lobby', () => {
@@ -148,3 +158,67 @@ test('a car state from the future is not passed on', () => {
 });
 
 test('a token that is not text is refused', () => { const r = open(); assert.deepEqual(r.room.join({ v: VERSION, token: { toString: 1 }, name: 'X' }), { error: 4004 }); });
+
+// --- Practice laps, absent players, breaks, championship -------------------------------------------------
+
+test('practice laps come before qualifying, for people only', () => {
+  const r = open({ warm: 2 }), a = r.join('Ana'), b = r.join('Ben'); r.room.message(a, { t: 'bot', n: 2 }); r.room.message(a, { t: 'start' }); assert.equal(r.room.phase, 'warm'); assert.deepEqual(S(r).entries.map((e) => e.id), [a, b]); assert.equal(S(r).settings.warm, 2);
+  finish(r, [[a, 95]]); assert.equal(r.room.phase, 'warm'); finish(r, [[b, 120]]); assert.equal(r.room.phase, 'qualify'); assert.equal(S(r).entries.length, 4); assert.ok(S(r).entries.every((e) => !e.laps.length), 'practice counts for nothing');
+  const q = open({ warm: 9 }); assert.equal(q.room.data.settings.warm, 3, 'three at most'); const c = q.join('Cho'); q.join('Dee'); q.room.message(c, { t: 'start' }); q.room.message(c, { t: 'stop' }); assert.equal(q.room.phase, 'qualify', 'the host can end practice');
+});
+
+test('nobody starts before every browser has the map, but one that never gets it does not block the room', () => {
+  const r = open({ track: 'mesa' }), a = r.join('Ana'), b = r.join('Ben'); r.room.message(a, { t: 'start' }); assert.equal(r.room.phase, 'load'); assert.equal(r.last(b, 'room').room.stage.track, 'mesa');
+  r.load(a, 'mesa'); assert.equal(r.room.phase, 'load'); r.load(b, 'mesa'); assert.equal(r.room.phase, 'qualify'); assert.equal(S(r).track, 'mesa');
+  const q = open({ track: 'palma' }), c = q.join('Cho'), d = q.join('Dee'); q.room.message(c, { t: 'start' }); q.load(c, 'palma'); q.wait(20, c, d); assert.equal(q.room.phase, 'load'); q.wait(7, c, d); assert.equal(q.room.phase, 'qualify');
+});
+
+/** Race one map to its end. `times` in the order of `ids`. */
+const raceMap = (r, ids, times, best = times) => {
+  for (const id of ids) if (r.room.data.stage?.kind === 'load') r.load(id, r.room.data.stage.track); const at = r.room; assert.equal(at.phase, 'qualify'); finish(r, ids.map((id, k) => [id, 150 + k])); assert.equal(at.phase, 'race');
+  ids.map((id, k) => [id, times[k], best[k]]).sort((x, y) => x[1] - y[1]).forEach(([id, t, lap]) => { r.io.t = S(r).base + (S(r).goAt + t) * 1000; const i = idx(r, id), n = S(r).n; r.room.message(id, { t: 'lap', n, i, time: lap, ok: true }); r.room.message(id, { t: 'done', n, i, time: t, pen: 0, stops: 0 }); });
+};
+
+test('a championship: points, standings, votes, the next map and the podium', () => {
+  const r = open({ laps: 1, races: 3 }), a = r.join('Ana'), b = r.join('Ben'), c = r.join('Cho'), ids = [a, b, c], cup = () => r.last(a, 'room').room.cup; r.room.message(a, { t: 'start' });
+  raceMap(r, ids, [100, 101, 102], [100, 101, 98]); assert.equal(r.room.phase, 'result'); const first = r.last(b, 'results').results; assert.deepEqual(first.rows.map((q) => [q.id, q.pts, q.fast]), [[a, 25, false], [b, 18, false], [c, 16, true]]); assert.deepEqual([first.no, first.of, first.track], [1, 3, 'kestrel']);
+  r.room.message(b, { t: 'set', settings: { races: 9 } }); r.room.message(a, { t: 'set', settings: { races: 9 } }); r.room.message(a, { t: 'start' }); assert.equal(r.room.data.settings.races, 3, 'nothing can be changed on the way');
+  r.wait(11, ...ids); assert.equal(r.room.phase, 'table'); assert.deepEqual(cup().rows.map((q) => [q.name, q.pts, q.wins, q.pods, q.fast]), [['Ana', 25, 1, 1, 0], ['Ben', 18, 0, 1, 0], ['Cho', 16, 0, 1, 1]]); r.wait(10, ...ids); assert.equal(r.room.phase, 'vote');
+  r.room.message(a, { t: 'map', id: 'kestrel' }); assert.deepEqual(r.room.data.stage.picks, {}, 'not twice'); r.room.message(a, { t: 'map', id: 'mesa' }); r.room.message(b, { t: 'map', id: 'maple' }); r.room.message(b, { t: 'map', id: 'mesa' }); assert.equal(r.room.phase, 'vote'); r.room.message(c, { t: 'map', id: 'random' });
+  r.wait(2, ...ids); assert.equal(r.room.phase, 'load', 'everyone has voted'); assert.equal(r.room.data.stage.track, 'mesa'); raceMap(r, ids, [105, 104, 103]); r.wait(20, ...ids); r.wait(26, ...ids); assert.equal(r.room.phase, 'load', 'no votes: a map by chance'); assert.ok(!['kestrel', 'mesa'].includes(r.room.data.stage.track));
+  raceMap(r, ids, [202, 201, 200]); assert.equal(r.room.phase, 'result'); r.wait(11, ...ids); assert.equal(r.room.phase, 'podium', 'after the last map'); assert.equal(r.last(a, 'final'), undefined); r.wait(13, ...ids); assert.equal(r.room.phase, 'lobby');
+  const { rows, races } = r.last(b, 'final').final; assert.equal(races, 3); assert.deepEqual(rows.map((q) => [q.pos, q.name, q.pts, q.wins, q.pods]), [[1, 'Cho', 68, 2, 3], [2, 'Ana', 55, 1, 3], [3, 'Ben', 54, 0, 3]]); assert.equal(r.room.data.cup, null); r.room.message(a, { t: 'start' }); assert.equal(r.room.phase, 'load', 'and again');
+});
+
+test('equal points: more wins count, then more second places', () => {
+  const rows = { 1: { id: 1, pts: 30, places: [2, 2] }, 2: { id: 2, pts: 30, places: [1, 9] }, 3: { id: 3, pts: 30, places: [2, 3] }, 4: { id: 4, pts: 31, places: [5] } }; assert.deepEqual(table(rows).map((q) => q.id), [4, 2, 1, 3]);
+});
+
+test('the host can end a championship early, and what has been raced decides', () => {
+  const r = open({ laps: 1, races: 5 }), a = r.join('Ana'), b = r.join('Ben'); r.room.message(a, { t: 'start' }); r.room.message(b, { t: 'end' }); assert.equal(r.room.phase, 'qualify'); raceMap(r, [a, b], [101, 100]); r.wait(11, a, b); r.wait(10, a, b); r.wait(26, a, b); raceMapStart(r, [a, b]);
+  r.room.message(a, { t: 'end' }); assert.equal(r.room.phase, 'podium', 'also in the middle of a race'); r.wait(13, a, b); assert.deepEqual(r.last(a, 'final').final.rows.map((q) => q.name), ['Ben', 'Ana']); assert.equal(r.last(a, 'final').final.races, 1);
+  r.room.message(a, { t: 'start' }); for (const id of [a, b]) r.load(id, 'kestrel'); r.room.message(a, { t: 'end' }); assert.equal(r.room.phase, 'lobby', 'nothing raced, no podium');
+});
+const raceMapStart = (r, ids) => { for (const id of ids) r.load(id, r.room.data.stage.track); assert.equal(r.room.phase, 'qualify'); };
+
+test('a break needs more than half of the players, and so does going on', () => {
+  const r = open({ laps: 1 }), a = r.join('Ana'), b = r.join('Ben'), c = r.join('Cho'), ids = [a, b, c]; r.room.message(a, { t: 'start' }); const clock = () => ((S(r).paused ?? r.io.t) - S(r).base) / 1000, drive = (s) => { for (let k = 0; k < s; k++) { r.io.t += 1000; for (const id of ids) r.room.binary(id, state(S(r).n, [idx(r, id)])); } };
+  drive(20); r.room.message(b, { t: 'pause', on: true }); r.room.message(b, { t: 'pause', on: true }); assert.ok(!S(r).paused); assert.deepEqual([r.last(a, 'base').ask.have, r.last(a, 'base').ask.need, r.last(a, 'base').ask.by], [1, 2, 'Ben'], 'one vote each');
+  r.room.message(c, { t: 'pause', on: true }); assert.ok(S(r).paused); assert.equal(r.last(a, 'base').paused, S(r).paused); const at = clock(); r.wait(400, ...ids); assert.equal(r.room.phase, 'qualify', 'no time runs out'); assert.equal(clock(), at); assert.ok(ids.every((id) => !r.room.seat(id).away), 'and nobody counts as gone');
+  r.room.message(a, { t: 'pause', on: false }); assert.ok(S(r).paused); r.room.message(b, { t: 'pause', on: false }); assert.equal(S(r).paused, null); r.io.t += 3000; assert.ok(Math.abs(clock() - at) < 1e-6, 'three seconds to get ready, then on from the same moment');
+  r.room.message(c, { t: 'pause', on: true }); assert.equal(S(r).ask.have, 1); drive(32); assert.equal(S(r).ask, undefined, 'a vote that nobody joins is forgotten');
+});
+
+test('when someone leaves during a vote, it takes fewer votes', () => {
+  const r = open({ laps: 1 }), a = r.join('Ana'), b = r.join('Ben'), c = r.join('Cho'), d = r.join('Dee'); r.room.message(a, { t: 'start' }); r.room.message(a, { t: 'pause', on: true }); r.room.message(b, { t: 'pause', on: true }); assert.ok(!S(r).paused, 'two of four is not more than half'); r.room.drop(d); assert.ok(S(r).paused, 'two of three is'); r.room.message(c, { t: 'leave' }); assert.ok(S(r).paused);
+});
+
+test('the time between two races can be paused too', () => {
+  const r = open({ laps: 1, races: 2 }), a = r.join('Ana'), b = r.join('Ben'); r.room.message(a, { t: 'start' }); raceMap(r, [a, b], [101, 100]); r.wait(4, a, b); for (const id of [a, b]) r.room.message(id, { t: 'pause', on: true }); assert.ok(r.last(a, 'room').room.stage.paused); r.wait(200, a, b); assert.equal(r.room.phase, 'result');
+  for (const id of [a, b]) r.room.message(id, { t: 'pause', on: false }); r.wait(4, a, b); assert.equal(r.room.phase, 'result'); r.wait(4, a, b); assert.equal(r.room.phase, 'table'); r.room.message(b, { t: 'skip' }); assert.equal(r.room.phase, 'table'); r.room.message(a, { t: 'skip' }); assert.equal(r.room.phase, 'vote', 'the host decides alone');
+});
+
+test('points stay with a player who drops out between races, and a car waits in the next one', () => {
+  const r = open({ laps: 1, races: 2 }), a = r.join('Ana'), b = r.join('Ben'), c = r.join('Cho'); r.room.message(a, { t: 'start' }); raceMap(r, [a, b, c], [102, 101, 100]); r.room.drop(c); r.wait(20, a, b); r.wait(26, a, b); for (const id of [a, b]) r.load(id, r.room.data.stage.track); assert.equal(r.room.phase, 'qualify');
+  assert.equal(r.room.runners[idx(r, c)], 0); assert.equal(r.join('Cho'), c); assert.equal(r.room.runners[idx(r, c)], c); assert.equal(r.last(c, 'room').room.cup.rows[0].name, 'Cho');
+});
