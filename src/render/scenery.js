@@ -71,8 +71,8 @@ export function rocks(ground, group, { n, color }, share) {
 }
 
 export function cacti(ground, group, n) {
-  const arm = (side, y, h) => [new THREE.CapsuleGeometry(0.17, 0.55, 4, 9).rotateZ(Math.PI / 2).translate(side * 0.45, y, 0), new THREE.CapsuleGeometry(0.17, h, 4, 9).translate(side * 0.75, y + h / 2, 0)], R = rng(77), m = std({ roughness: 0.9 });
-  const kinds = [[new THREE.CapsuleGeometry(0.27, 3.9, 4, 11).translate(0, 2, 0), ...arm(1, 1.9, 1.3), ...arm(-1, 2.5, 0.9)], [new THREE.CapsuleGeometry(0.25, 3.2, 4, 11).translate(0, 1.7, 0), ...arm(-1, 1.5, 1.5)], [new THREE.CapsuleGeometry(0.24, 2, 4, 11).translate(0, 1.1, 0)]];
+  const arm = (side, y, h) => [new THREE.CapsuleGeometry(0.17, 0.55, 3, 7).rotateZ(Math.PI / 2).translate(side * 0.45, y, 0), new THREE.CapsuleGeometry(0.17, h, 3, 7).translate(side * 0.75, y + h / 2, 0)], R = rng(77), m = std({ roughness: 0.9 });
+  const kinds = [[new THREE.CapsuleGeometry(0.27, 3.9, 3, 7).translate(0, 2, 0), ...arm(1, 1.9, 1.3), ...arm(-1, 2.5, 0.9)], [new THREE.CapsuleGeometry(0.25, 3.2, 3, 7).translate(0, 1.7, 0), ...arm(-1, 1.5, 1.5)], [new THREE.CapsuleGeometry(0.24, 2, 3, 7).translate(0, 1.1, 0)]];
   for (const g of kinds) scatter(ground, group, mergeGeometries(g.map((q) => (q.index ? q.toNonIndexed() : q))), m, Math.round(n / 3), R, { sink: 0.05, stretch: 0.2, where: (c) => c < 140, size: (q) => 0.7 + q() * 0.6, color: (q) => new THREE.Color().setHSL(0.25 + q() * 0.05, 0.28 + q() * 0.1, 0.2 + q() * 0.08) });
 }
 

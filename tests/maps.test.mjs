@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { Track, SURF, outline } from '../src/sim/track.js';
 import { CIRCUITS, LANDS, circuitById } from '../src/sim/circuit.js';
 import { Race, DT } from '../src/sim/race.js';
-import { CHOICES } from '../src/net/protocol.js';
+import { CHOICES, readCars } from '../src/net/protocol.js';
+import { packCars, applyCars } from '../src/net/cars.js';
 
 const all = CIRCUITS.map((c) => [c, new Track(c)]);
 
@@ -41,6 +42,11 @@ test('the car of a player who is away stands still as a ghost, and drives on fro
   const r = new Race(T, { mode: 'race', laps: 2, seed: 4, net: true, goAt: 2, grid: names(4) }), [me] = r.entries; r.autopilot(me); let hits = 0; const run = (s) => { for (let i = 0; i < s * 120; i++) { r.step(DT); for (const e of r.drain()) if (e.type === 'hit' && (e.car === me.car || e.other === me.car)) hits++; } };
   run(30); const lap = me.lap, moved = me.progress; r.park(me); assert.equal(me.driver, null); run(1); const { x, z } = me.car, { lapT } = me; assert.ok(me.car.out, 'nobody can hit it'); assert.equal(me.car.speed, 0); hits = 0; run(60); assert.deepEqual([me.car.x, me.car.z, me.lap], [x, z, lap]); assert.equal(hits, 0); assert.ok(Math.abs(me.progress - moved) < 1); assert.ok(me.lapT > lapT + 59, 'the clock goes on');
   r.take(me, false); r.step(DT); assert.ok(Math.hypot(me.car.x - x, me.car.z - z) < 0.5); assert.ok(me.car.out, 'a ghost for a moment longer'); r.autopilot(me); run(4); assert.ok(!me.car.out, 'solid again'); run(400); assert.ok(me.done); assert.equal(me.laps.length, 2);
+});
+
+test('after a reload the car waits too, however fast it was when the last word came', () => {
+  const opt = { mode: 'race', laps: 2, seed: 4, net: true, goAt: 2 }, r = new Race(T, { ...opt, grid: names(2) }), [me] = r.entries; r.autopilot(me); while (r.clock < 30) { r.step(DT); r.drain(); } const word = packCars(r, 1); assert.ok(me.car.speed > 30);
+  const q = new Race(T, { ...opt, clock: 75, grid: names(2).map((g) => ({ ...g, away: true })) }), [e] = q.entries; applyCars(q, readCars(word)); q.take(e, false); assert.ok(e.car.speed < 0.01); assert.ok(Math.hypot(e.car.x - me.car.x, e.car.z - me.car.z) < 0.1); assert.ok(Math.abs(e.progress - me.progress) < 0.5, `${e.progress} and ${me.progress}`); assert.equal(e.lap, me.lap); for (let i = 0; i < 120 * 3; i++) { Object.assign(e.car.ctl, { throttle: 0, brake: 1, handbrake: 0 }); q.step(DT); } assert.ok(Math.hypot(e.car.x - me.car.x, e.car.z - me.car.z) < 0.5);
 });
 
 test('someone who left before the start of qualifying or the race is picked up where they stand', () => {

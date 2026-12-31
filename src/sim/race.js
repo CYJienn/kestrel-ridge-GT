@@ -98,7 +98,8 @@ export class Race {
   release(e) { e.driver = null; e.pit = null; e.remote = new Remote(e.car); Object.assign(e.car.assist, { abs: true, tc: true, esc: false, auto: false }); }
   /** From now on this computer drives this car, starting from where it was last seen. */
   take(e, auto) {
-    if (e.absent || (!auto && this.running && e.released && this.opt.net)) this.#stand(e, true); // back from being away: drive on from where the car was left
+    const going = this.opt.mode === 'race' ? this.clock >= this.goAt : e.released; // by the clock: after a reload no step has been made yet
+    if (e.absent || (!auto && going && this.opt.net)) this.#stand(e, true); // back from being away: drive on from where the car was left
     e.absent = false; e.remote = null; e.pit = null; e.prevS = e.car.proj.s; e.car.assist.auto = true;
     if (e.stopLaps) e.stopLaps = e.stopLaps.slice(e.stops);
     if (auto) this.autopilot(e); else e.driver = null;
