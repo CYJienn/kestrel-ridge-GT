@@ -7,7 +7,7 @@ import { mapCards, mapPicture, mapName } from './maps.js';
 import { circuitById, CIRCUITS } from '../sim/circuit.js';
 
 const ROOM_OPTS = [
-  ['track', 'Map', []], ['races', 'Championship', []], ['warm', 'Practice laps', [[0, 'None'], [1, '1 lap'], [2, '2 laps'], [3, '3 laps']]],
+  ['track', 'Map', []], ['cny', 'CNY theme', [[0, 'Off'], [1, 'On']]], ['races', 'Championship', []], ['warm', 'Practice laps', [[0, 'None'], [1, '1 lap'], [2, '2 laps'], [3, '3 laps']]],
   ['max', 'Places', [MIN_CARS, MAX_CARS]], ['laps', 'Race laps', [1, MAX_LAPS]], ['limit', 'Time to finish', [MIN_LIMIT, MAX_LIMIT], 'minutes after the winner. Then the rest are out (DNF).'],
   ['weather', 'Weather', [['dry', 'Dry'], ['damp', 'Damp'], ['wet', 'Wet'], ['rain', 'Light rain']]], ['time', 'Light', [['midday', 'Midday'], ['golden', 'Golden hour'], ['overcast', 'Overcast']]],
   ['level', 'New bots', [['rookie', 'Rookie'], ['amateur', 'Amateur'], ['pro', 'Pro'], ['elite', 'Elite']]], ['wear', 'Fuel and tires', [[1, 'Normal use'], [3, '3\u00d7'], [6, '6\u00d7']]],
@@ -21,6 +21,8 @@ const ENDS = { warm: 'End practice now', qualify: 'End qualifying now', race: 'E
 const numbered = (seats) => { let no = 0; return seats.map((s) => (s.bot ? { ...s, no: ++no } : s)); };
 const seatName = (s) => (s.bot ? botName(s.no, ROSTER[s.rid][0]) : s.name);
 const maps = (n) => `${n} ${n === 1 ? 'map' : 'maps'}`;
+/** Chinese New Year is for Sepang only, so ask about it where Sepang can come up. */
+const festiveToo = (st) => st.track === 'sepang' || st.track === 'random' || st.races > 1;
 /** Gold, silver and bronze for the first three. */
 const medal = (pos) => (pos <= 3 ? ` m${pos}` : '');
 const ordinal = (n) => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th');
@@ -56,7 +58,7 @@ export class GameScreens extends Screens {
 
   /** `only` limits it to some of the settings, `names` gives them other labels. */
   #roomOpts(v, floor = MIN_CARS, { only, names = {} } = {}) {
-    return ROOM_OPTS.filter(([k]) => !only || only.includes(k)).map(([k, l0, vals, unit]) => {
+    return ROOM_OPTS.filter(([k]) => (!only || only.includes(k)) && (k !== 'cny' || festiveToo(v))).map(([k, l0, vals, unit]) => {
       const label = names[k] ?? l0;
       if (k === 'track') return `<div class="opt"><span>${v.races > 1 ? 'First map' : label}</span><button class="plain map-now" type="button" data-maps data-f="maps">${mapPicture(v.track)}<b>${esc(mapName(v.track))}</b>Change</button></div>`;
       if (k === 'races') {
@@ -65,7 +67,7 @@ export class GameScreens extends Screens {
           ${own ? `<div class="step own" role="group" aria-labelledby="r-races">${b(-1, '\u2212', 'Less')}<input class="text" type="text" inputmode="numeric" maxlength="2" autocomplete="off" data-num="races" data-lo="2" data-hi="${MAX_RACES}" data-f="races" aria-label="Number of maps" value="${v.races}">${b(1, '+', 'More')}<small>maps, 2 to ${MAX_RACES}</small></div>` : ''}
           ${v.races > 1 ? '<small class="help">Points as in Formula 1: 25, 18, 15, 12, 10, 8, 6, 4, 2, 1, and 1 for the fastest lap. After each race everyone votes for the next map.</small>' : ''}</div></div>`;
       }
-      if (!isRange(vals)) return `<div class="opt"><span id="r-${k}">${label}</span><div class="seg" role="group" aria-labelledby="r-${k}">${vals.map(([q, t]) => `<button type="button" data-r="${k}" data-v="${q}" data-f="${k}${q}" aria-pressed="${String(v[k]) === String(q)}">${t}</button>`).join('')}</div></div>`;
+      if (!isRange(vals)) return `<div class="opt"><span id="r-${k}">${label}</span><div class="seg" role="group" aria-labelledby="r-${k}">${vals.map(([q, t]) => `<button type="button" data-r="${k}" data-v="${q}" data-f="${k}${q}" aria-pressed="${String(v[k]) === String(q)}">${t}</button>`).join('')}${k === 'cny' ? `<small class="help">Lanterns, a dragon and fireworks${v.track === 'sepang' ? '' : ', when it is Sepang\u2019s turn'}.</small>` : ''}</div></div>`;
       const lo = k === 'max' ? Math.max(floor, vals[0]) : vals[0], hi = vals[1], b = (d, t, l) => `<button type="button" data-r="${k}" data-d="${d}" data-f="${k}${d}" aria-label="${l}" ${v[k] + d < lo || v[k] + d > hi ? 'disabled' : ''}>${t}</button>`;
       return `<div class="opt"><span id="r-${k}">${label}</span><div class="step" role="group" aria-labelledby="r-${k}">${b(-1, '\u2212', 'Less')}<input class="text" type="text" inputmode="numeric" maxlength="2" autocomplete="off" data-num="${k}" data-lo="${lo}" data-hi="${hi}" data-f="${k}" aria-labelledby="r-${k}" value="${v[k]}">${b(1, '+', 'More')}<small>${unit ?? `${lo} to ${hi}`}</small></div></div>`;
     }).join('');
@@ -124,7 +126,7 @@ export class GameScreens extends Screens {
     const r = this.draw(solo ? 'Race solo' : 'Room', `${intro}
       ${field}
       ${this.#carRow(me.car)}
-      ${solo ? this.#roomOpts(st, MIN_CARS, { only: race ? null : ['track', 'weather', 'time', 'wear'], names: { max: 'Cars' } }) : host ? this.#roomOpts(st, seats.length) : `<div class="opt"><span>${st.races > 1 ? 'First map' : 'Map'}</span><span class="map-now">${mapPicture(st.track)}<b>${esc(mapName(st.track))}</b></span></div><dl class="facts">${st.races > 1 ? `<div><dt>Championship</dt><dd>${maps(st.races)}</dd></div>` : ''}<div><dt>Practice laps</dt><dd>${st.warm || 'None'}</dd></div><div><dt>Race</dt><dd>${st.laps} ${st.laps === 1 ? 'lap' : 'laps'}</dd></div><div><dt>Weather</dt><dd>${say('weather')}</dd></div><div><dt>Light</dt><dd>${say('time')}</dd></div><div><dt>Time to finish</dt><dd>${st.limit} minutes after the winner</dd></div><div><dt>Fuel and tires</dt><dd>${say('wear')}</dd></div></dl>`}
+      ${solo ? this.#roomOpts(st, MIN_CARS, { only: race ? null : ['track', 'cny', 'weather', 'time', 'wear'], names: { max: 'Cars' } }) : host ? this.#roomOpts(st, seats.length) : `<div class="opt"><span>${st.races > 1 ? 'First map' : 'Map'}</span><span class="map-now">${mapPicture(st.track)}<b>${esc(mapName(st.track))}</b></span></div><dl class="facts">${st.races > 1 ? `<div><dt>Championship</dt><dd>${maps(st.races)}</dd></div>` : ''}${festiveToo(st) ? `<div><dt>CNY theme</dt><dd>${st.cny ? 'On' : 'Off'}</dd></div>` : ''}<div><dt>Practice laps</dt><dd>${st.warm || 'None'}</dd></div><div><dt>Race</dt><dd>${st.laps} ${st.laps === 1 ? 'lap' : 'laps'}</dd></div><div><dt>Weather</dt><dd>${say('weather')}</dd></div><div><dt>Light</dt><dd>${say('time')}</dd></div><div><dt>Time to finish</dt><dd>${st.limit} minutes after the winner</dd></div><div><dt>Fuel and tires</dt><dd>${say('wear')}</dd></div></dl>`}
       <details class="more" ${this.more ? 'open' : ''}><summary data-f="more">Graphics, driving aids and keys</summary>${this.options(['quality', 'steer'])}${this.aids()}<div class="opt"><span>Keys</span><button class="plain" type="button" data-a="controls" data-f="controls">Change keys</button></div></details>
       <div class="acts"><p id="lobby-note" role="status">${!race ? 'You have the track to yourself, for as long as you like.' : host ? (seats.length < MIN_CARS ? (solo ? 'Add a bot to start.' : 'Send the link to a friend, or add a bot, to start.') : waiting.length ? `Not ready yet: ${waiting.map((s) => esc(s.name)).join(', ')}.` : plan(st)) : `${plan(st)} The host starts it.`}</p>${!race ? '<button class="go" type="button" data-a="practice" data-f="practice">Start practice</button>' : host ? `<button class="go" type="button" data-a="start" data-f="start" ${seats.length < MIN_CARS ? 'disabled' : ''}>${st.races > 1 ? 'Start championship' : st.warm ? 'Start practice laps' : 'Start qualifying'}</button>` : `<button class="go" type="button" data-a="ready" data-f="ready" aria-pressed="${!!mine?.ready}">${mine?.ready ? 'Ready. Waiting for host' : 'I\u2019m ready'}</button>`}${solo ? '' : '<button class="plain" type="button" data-a="free" data-f="free">Practice while you wait</button>'}<button class="plain" type="button" data-a="leave" data-f="leave">${solo ? 'Back' : 'Leave room'}</button></div>`);
     this.on1(r, '[data-a]', (b) => act[b.dataset.a](b)); this.on1(r, '[data-mode]', (b) => act.mode(b.dataset.mode)); this.on1(r, '[data-kick]', (b) => act.kick(+b.dataset.kick)); if (host) this.#wireRoomOpts(r, st, act.set, act.maps); r.querySelectorAll('[data-level]').forEach((q) => (q.onchange = () => act.level(+q.dataset.level, q.value))); this.wireOptions(r); this.wireAids(r); r.querySelector('details').ontoggle = (e) => { this.more = e.target.open; }; if (!solo) r.querySelector('#link').onfocus = (e) => e.target.select();

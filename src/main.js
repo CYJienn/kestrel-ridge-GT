@@ -11,7 +11,7 @@ import { clamp } from './sim/math.js';
 import { noiseTexture } from './render/textures.js';
 import { createSky, loadPhotoSky } from './render/sky.js';
 import { buildWorld } from './render/world.js';
-import { THEMES } from './render/themes.js';
+import { lookOf } from './render/themes.js';
 import { Podium } from './render/podium.js';
 import { CarFleet, buildCockpit } from './render/car.js';
 import { botCar } from './liveries.js';
@@ -64,8 +64,8 @@ class Game {
     R.shadowMap.enabled = true; installSoftShadows(R, Q); R.toneMapping = THREE.ACESFilmicToneMapping; R.info.autoReset = false;
     this.scene = new THREE.Scene();
     // Someone who comes through an invite link needs the map of that room, not the last one raced alone.
-    this.linked = await this.askRoom(); const id = this.linked?.info?.track; if (this.linked?.info) this.env = { weather: this.linked.info.settings.weather, time: this.linked.info.settings.time };
-    await say('Surveying the circuit'); this.track = this.survey(CIRCUITS.some((c) => c.id === id) ? id : this.s.track); this.noise = noiseTexture();
+    this.linked = await this.askRoom(); const id = this.linked?.info?.track, { cny } = this.linked?.info?.settings ?? this.s; if (this.linked?.info) this.env = { weather: this.linked.info.settings.weather, time: this.linked.info.settings.time };
+    await say('Surveying the circuit'); this.track = this.survey(CIRCUITS.some((c) => c.id === id) ? id : this.s.track, cny); this.noise = noiseTexture();
     const maps = bakeMaps(R, Q); WATER.uFine.value = maps.fine; WATER.uMacro.value = maps.macro; WATER.uCaustic.value = maps.caustic;
     await say('Loading the car and sky'); [this.model, this.photo] = await Promise.all([loadCarModel(Q), loadPhotoSky()]);
     await say('Setting the light'); this.setSky();
@@ -92,25 +92,27 @@ class Game {
 
   setSky() {
     if (this.sky) { this.scene.remove(this.sky.dome, this.sky.sun, this.sky.sun.target); this.sky.sun.shadow.map?.dispose(); this.sky.sun.dispose(); this.sky.dispose(); }
-    this.sky = createSky(this.renderer, this.scene, this.env.time, this.noise, this.photo, RAIN[this.env.weather] ?? 0, THEMES[this.track.def.theme].haze); const m = { low: 1024, medium: 2048, high: 4096 }[this.s.quality]; this.sky.sun.shadow.mapSize.set(m, m); this.sky.sun.shadow.bias = -0.00006; this.sky.sun.shadow.normalBias = 0.02;
+    this.sky = createSky(this.renderer, this.scene, this.env.time, this.noise, this.photo, RAIN[this.env.weather] ?? 0, lookOf(this.track).haze); const m = { low: 1024, medium: 2048, high: 4096 }[this.s.quality]; this.sky.sun.shadow.mapSize.set(m, m); this.sky.sun.shadow.bias = -0.00006; this.sky.sun.shadow.normalBias = 0.02;
     const P = this.sky.preset, sc = P.env * 0.5; WATER.uRain.value = RAIN[this.env.weather] ?? 0; WATER.uSunW.value.copy(this.sky.dir); WATER.uSunC.value.setRGB(...P.sun).multiplyScalar(P.power); WATER.uSkyC.value.setRGB(...P.horizon.map((v, i) => (v + P.zenith[i]) * sc));
     this.renderer.toneMappingExposure = this.sky.preset.exposure; this.head = this.env.time === 'midday' ? 0 : 1; if (this.fx) this.fx.light = { midday: 1, golden: 0.72, overcast: 0.62 }[this.env.time];
   }
 
   // --- Maps ------------------------------------------------------------------
 
-  survey(id) { return new Track(circuitById(id), { wet: WET[this.env.weather], rain: RAIN[this.env.weather] ?? 0 }); }
+  survey(id, cny) { const def = circuitById(id), T = new Track(def, { wet: WET[this.env.weather], rain: RAIN[this.env.weather] ?? 0 }); T.fest = !!(def.fest && cny); return T; }
+  /** Is this map on show, with or without decorations as asked? */
+  shows(id, cny) { return this.track.id === id && this.track.fest === !!(this.track.def.fest && cny); }
   /** Another map, right now. Everything stands still while it is built, one to a few seconds. The next thing to do is a new race on it. */
-  needTrack(id) {
-    if (this.track.id === id) return false; clearTimeout(this.wantT); this.wanted = null; this.podium?.dispose(); this.podium = null; this.replay = null;
-    this.world.dispose(); this.track = this.survey(id); this.world = buildWorld(this.renderer, this.scene, this.track, this.noise, this.s.quality);
+  needTrack(id, cny = 0) {
+    if (this.shows(id, cny)) return false; clearTimeout(this.wantT); this.wanted = null; this.podium?.dispose(); this.podium = null; this.replay = null;
+    this.world.dispose(); this.track = this.survey(id, cny); this.world = buildWorld(this.renderer, this.scene, this.track, this.noise, this.s.quality);
     this.fx.setTrack(this.track); this.rig.setTrack(this.track); this.hud.setTrack(this.track); this.setSky(); this.fresh = true; return true;
   }
   /** Another map, with a word about it on the screen first. `then` runs when it is there, also if it already was. */
-  wantTrack(id, then) {
-    if (id === 'random') id = this.track.id; if (this.track.id === id) { clearTimeout(this.wantT); this.wanted = null; this.busy(); this.tellTrack(); return true; } if (this.wanted === id) return false;
-    this.wanted = id; clearTimeout(this.wantT); this.wantT = setTimeout(() => {
-      this.busy(circuitById(id).name); setTimeout(() => { if (this.wanted !== id) return; this.needTrack(id); this.busy(); this.tellTrack(); then(); }, 60); // time for the browser to show the word
+  wantTrack(id, cny, then) {
+    if (id === 'random') id = this.track.id; const key = `${id}${cny ? '+' : ''}`; if (this.shows(id, cny)) { clearTimeout(this.wantT); this.wanted = null; this.busy(); this.tellTrack(); return true; } if (this.wanted === key) return false;
+    this.wanted = key; clearTimeout(this.wantT); this.wantT = setTimeout(() => {
+      this.busy(circuitById(id).name); setTimeout(() => { if (this.wanted !== key) return; this.needTrack(id, cny); this.busy(); this.tellTrack(); then(); }, 60); // time for the browser to show the word
     }, 180); return false;
   }
   busy(name = '') { const d = document.getElementById('busy'); d.hidden = !name; if (name) d.firstElementChild.textContent = name; }
@@ -183,7 +185,7 @@ class Game {
   get solo() { return !!this.net?.solo; }
   openSolo() { this.results = null; this.parked = null; this.final = null; this.net = new Online(this, 'SOLO', { solo: loadSolo(this.s) }); this.tellTrack(); }
   /** Remember what was set up. Weather, light and wear also count for practice and for the start page. */
-  keepSolo() { const R = this.net.room, { weather, time, wear, track } = R.settings; saveSolo(R); Object.assign(this.s, { weather, time, wear, track }); saveSettings(this.s); }
+  keepSolo() { const R = this.net.room, { weather, time, wear, track, cny } = R.settings; saveSolo(R); Object.assign(this.s, { weather, time, wear, track, cny }); saveSettings(this.s); }
 
   async enter(code) { const token = await claimSeat(code); history.replaceState(null, '', `${location.pathname}?room=${code}`); try { sessionStorage.setItem('krgt.room', code); } catch { /* private mode */ } this.net?.leave(); this.results = this.final = null; this.parked = null; this.net = new Online(this, code, { token }); }
   leaveRoom() { const n = this.net; this.net = null; n?.leave(); this.forgetRoom(); this.menu(); }
@@ -194,7 +196,7 @@ class Game {
   roomChanged() {
     const N = this.net; if (!N?.room || N.live) return; if (N.stage) { this.between(); return; } if (N.room.phase !== 'lobby') return; const seats = N.room.seats, open = this.screens.open;
     if ((this.replay && open === 'Results') || open === 'Final standings') return; // the cars of the last race, or the podium, are still on show
-    if (N.solo) this.keepSolo(); if (!this.wantTrack(N.room.settings.track, () => this.roomChanged())) { if (!this.free && !AWAY.includes(open)) this.lobby(); return; }
+    if (N.solo) this.keepSolo(); if (!this.wantTrack(N.room.settings.track, N.room.settings.cny, () => this.roomChanged())) { if (!this.free && !AWAY.includes(open)) this.lobby(); return; }
     const other = N.room.settings.weather !== this.env.weather; this.setEnv(N.room.settings);
     if (this.free) { if (other || this.race.track !== this.track) { this.freePractice(); this.hud.note('The host changed the settings'); } this.freeLine(); return; }
     if (this.parked !== seats.map((q) => q.id).join() || this.race.track !== this.track) this.park(seats);
@@ -207,7 +209,7 @@ class Game {
     const N = this.net, G = N.stage, S = this.screens, act = { skip: () => N.send({ t: 'skip' }), halt: () => N.send({ t: 'pause', on: true }), goOn: () => N.send({ t: 'pause', on: false }), end: () => N.send({ t: 'end' }), leave: () => this.leaveRoom(), map: (id) => N.send({ t: 'map', id }) };
     if (this.state !== 'menu') this.offTrack(); this.results = null;
     if (G.kind === 'load') {
-      this.replay = null; this.podium?.dispose(); this.podium = null; const there = this.wantTrack(G.track, () => this.roomChanged()); S.getReady(N, act);
+      this.replay = null; this.podium?.dispose(); this.podium = null; const there = this.wantTrack(G.track, N.room.settings.cny, () => this.roomChanged()); S.getReady(N, act);
       if (there) { this.setEnv(N.room.settings); if (this.race.track !== this.track || !this.stage) this.park(N.room.seats); } return;
     }
     if (this.race.track !== this.track || (!this.stage && !this.replay && !this.podium)) this.park(N.room.seats);
@@ -220,7 +222,7 @@ class Game {
   /** The first three of the championship on their steps, next to their cars. */
   ceremony(rows) {
     const top = rows.slice(0, 3); this.replay = null; this.park(top.map((q) => ({ id: q.id, bot: q.bot, rid: q.rid, car: q.car }))); this.podium = new Podium(this.scene, this.track, top.map((q) => q.car ?? botCar(q.rid)), this.sky.dir);
-    this.race.entries.forEach((e, i) => this.podium.parkCar(e.car, i)); this.fleet.snapshot(); this.sound.fanfare();
+    this.race.entries.forEach((e, i) => this.podium.parkCar(e.car, i)); this.fleet.snapshot(); this.sound.fanfare(this.track.fest);
   }
   cupOver(final) {
     const N = this.net; this.final = final; if (!this.podium) this.ceremony(final.rows); this.podium.late();
@@ -231,7 +233,7 @@ class Game {
     this.screens.lobby(N, this.profile, {
       copy: async (b) => { try { await navigator.clipboard.writeText(link); b.textContent = 'Copied'; } catch { document.getElementById('link').select(); b.textContent = document.execCommand('copy') ? 'Copied' : 'Press Ctrl+C'; } setTimeout(() => { b.textContent = 'Copy link'; }, 1800); },
       bot: () => N.send({ t: 'bot', n: 1 }), fill: () => N.send({ t: 'bot', n: MAX_CARS }), level: (id, level) => N.send({ t: 'level', id, level }), kick: (id) => N.send({ t: 'kick', id }), maps: (on) => this.screens.maps(on, (track) => { this.screens.close(); if (track && track !== on) N.send({ t: 'set', settings: { track } }); else this.roomChanged(); }), free: () => this.freePractice(), set: (settings) => { if (N.solo && settings.max) this.soloCars(settings.max); else N.send({ t: 'set', settings }); },
-      garage: () => this.garage(() => { this.screens.close(); this.roomChanged(); }), controls: () => this.screens.controls(() => { this.screens.close(); this.roomChanged(); }), start: () => N.send({ t: 'start' }), practice: () => { const go = () => { this.net = null; N.leave(); this.practice(); }; if (this.wantTrack(N.room.settings.track, go)) go(); }, mode: (m) => { this.s.mode = m; saveSettings(this.s); this.lobby(); }, ready: () => N.send({ t: 'ready', on: !N.seat?.ready }), leave: () => this.leaveRoom(),
+      garage: () => this.garage(() => { this.screens.close(); this.roomChanged(); }), controls: () => this.screens.controls(() => { this.screens.close(); this.roomChanged(); }), start: () => N.send({ t: 'start' }), practice: () => { const go = () => { this.net = null; N.leave(); this.practice(); }; if (this.wantTrack(N.room.settings.track, N.room.settings.cny, go)) go(); }, mode: (m) => { this.s.mode = m; saveSettings(this.s); this.lobby(); }, ready: () => N.send({ t: 'ready', on: !N.seat?.ready }), leave: () => this.leaveRoom(),
     }, link);
   }
   /** Alone, the number of cars is what you choose: bots come and go to match. */

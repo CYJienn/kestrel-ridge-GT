@@ -4,7 +4,8 @@ import { rng, fbm, clamp, smooth } from '../sim/math.js';
 import * as TX from './textures.js';
 import { buildRibbon, buildTerrain } from './ground.js';
 import { THIN } from './shadows.js';
-import { THEMES } from './themes.js';
+import { lookOf } from './themes.js';
+import { festive } from './festive.js';
 import { Ground, sea, rocks, cacti, shrubs, turbines, city } from './scenery.js';
 
 const mod = (a, n) => ((a % n) + n) % n;
@@ -79,7 +80,7 @@ function barriers(track, group) {
   group.add(new THREE.Mesh(sweep(T, -1, () => pw, [[0, 1, 0], [0, 2.4, 1.3]], on, { uv: 1.05 }), fence));
 
   // Sponsor boards: 12 m panels outside corners and along the straights
-  const boards = [], tex = TX.boardTexture(), R = rng(31);
+  const boards = [], tex = lookOf(track).fest ? TX.greetingTexture() : TX.boardTexture(), R = rng(31);
   for (let s = 0; s < T.L; s += 13) {
     const i = Math.floor(s / T.ds) % T.n;
     for (const side of [1, -1]) {
@@ -125,7 +126,8 @@ function structures(track, group, ground) {
   // Grandstands
   const crowd = TX.crowdTexture(); crowd.wrapS = THREE.RepeatWrapping;
   const crowdMat = std({ map: crowd, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1 }), seat = std({ color: 0x3c5876, roughness: 0.8 });
-  const stand = (s, side, L, rows, gap = 7) => {
+  const tents = [], stand = (s, side, L, rows, gap = 7) => {
+    const lin = T.linS(mod(s, T.L)), open = T.def.theme === 'sepang' && rows >= 13; // these get another kind of roof
     const i = Math.floor(mod(s, T.L) / T.ds) % T.n, g = new THREE.Group(), steps = [], ppl = [], w = 0.95, h = 0.52;
     for (let r = 0; r < rows; r++) {
       steps.push(box(w, 0.35 + h, L, r * w, 1.6 + r * h, 0));
@@ -134,9 +136,9 @@ function structures(track, group, ground) {
       q.rotateY(-Math.PI / 2); q.translate(r * w - 0.12, 2.42 + r * h, 0); ppl.push(q);
     }
     g.add(shadowed(new THREE.Mesh(mergeGeometries(steps), seat)), shadowed(new THREE.Mesh(mergeGeometries(ppl), crowdMat), false));
-    const top = rows * h + 5.6, dep = rows * w, fr = [box(0.35, top, 0.35, dep, top / 2, 0)], n = Math.max(2, Math.round(L / 12));
-    const beams = [box(dep + 3.4, 0.22, L + 2, dep / 2 - 0.6, top, 0), box(0.4, rows * h + 2, L, dep + 0.2, (rows * h + 2) / 2, 0)];
-    for (let k = 0; k <= n; k++) { const z = -L / 2 + (k * L) / n; fr.push(box(0.3, top, 0.3, dep, top / 2, z), box(dep + 3, 0.35, 0.18, dep / 2 - 0.6, top - 0.28, z)); }
+    const top = rows * h + 5.6, dep = rows * w, fr = [box(0.35, open ? rows * h : top, 0.35, dep, (open ? rows * h : top) / 2, 0)], n = Math.max(2, Math.round(L / 12));
+    const beams = [box(0.4, rows * h + 2, L, dep + 0.2, (rows * h + 2) / 2, 0)]; if (open) for (const e of [-L / 3, 0, L / 3]) tents.push([s + e, side, gap + dep * 0.62]); else beams.push(box(dep + 3.4, 0.22, L + 2, dep / 2 - 0.6, top, 0));
+    if (!open) for (let k = 0; k <= n; k++) { const z = -L / 2 + (k * L) / n; fr.push(box(0.3, top, 0.3, dep, top / 2, z), box(dep + 3, 0.35, 0.18, dep / 2 - 0.6, top - 0.28, z)); }
     g.add(shadowed(new THREE.Mesh(mergeGeometries(beams), white)), shadowed(new THREE.Mesh(mergeGeometries(fr), metal)));
     const bar = side > 0 ? T.barL[i] : T.barR[i];
     place(g, T, s, side * (bar + gap), side > 0 ? 0 : Math.PI); group.add(g);
@@ -145,7 +147,8 @@ function structures(track, group, ground) {
   };
   for (let s = from + 125; s < to - 204; s += 115) stand(s, 1, 104, 15);
   if (T.def.stands) for (const q of T.def.stands) stand(...q);
-  else { // on the outside of the corners that cars brake hardest for
+  if (tents.length) canopies(T, group, tents, metal);
+  if (!T.def.stands || T.def.more) { // on the outside of the corners that cars brake hardest for
     if (T.def.theme === 'stadium') for (let s = to + 110; s < T.L + from - 60; s += 104) for (const side of [1, -1]) if (ground.free(s, side, 24, 92)) { stand(s, side, 92, 14, 8); break; } // seats all around
     const most = T.def.theme === 'stadium' ? 0 : 5, seen = []; for (const [a, e] of [...brake].sort((p, q) => (T.lineV[q[0]] - T.lineV[q[1] % T.n]) - (T.lineV[p[0]] - T.lineV[p[1] % T.n]))) {
       const side = -Math.sign(T.lineK[e % T.n]) || 1; if (seen.length >= most) break;
@@ -212,6 +215,18 @@ function structures(track, group, ground) {
   return out;
 }
 
+/** The roofs of Sepang: rows of pale tents like large leaves on tall masts, and a flower of them on the tower at the last corner. */
+function canopies(T, group, list, metal) {
+  const cloth = std({ color: 0xf1ead8, roughness: 0.75, side: THREE.DoubleSide, emissive: 0xf1ead8, emissiveIntensity: 0.1 }), o = new THREE.Object3D(), at = [], RAY = 9, RING = 64, p = [], ix = [];
+  for (let r = 0; r <= RAY; r++) for (let a = 0; a <= RING; a++) { const t = r / RAY, th = (a / RING) * Math.PI * 2, wide = 18.6 * (1 + 0.1 * Math.cos(4 * th) - 0.035 * Math.abs(Math.sin(8 * th)) * t); p.push(Math.cos(th) * wide * t * 0.86, 7.2 * (1 - t) ** 1.7 - 1.5 * t * t + 1.7 * t ** 4 * Math.max(0, Math.cos(4 * th)), Math.sin(th) * wide * t); if (r && a) { const q = r * (RING + 1) + a; ix.push(q - RING - 2, q - RING - 1, q - 1, q - 1, q - RING - 1, q); } }
+  const leaf = new THREE.BufferGeometry(); leaf.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); leaf.setIndex(ix); leaf.computeVertexNormals();
+  for (const [s, side, out] of list) { const i = Math.floor(mod(s, T.L) / T.ds) % T.n; place(o, T, s, side * ((side > 0 ? T.barL[i] : T.barR[i]) + out)); o.updateMatrix(); at.push(o.matrix.clone()); }
+  const roof = new THREE.InstancedMesh(leaf, cloth, at.length), mast = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.42, 25.5, 12).translate(0, 12.7, 0), metal, at.length), up = new THREE.Matrix4().makeTranslation(0, 17, 0); at.forEach((m, k) => { mast.setMatrixAt(k, m); roof.setMatrixAt(k, m.clone().multiply(up)); }); for (const m of [roof, mast]) { m.frustumCulled = false; group.add(shadowed(m)); }
+  const tower = new THREE.Group(), petals = [], stem = [new THREE.CylinderGeometry(1.5, 2.2, 34, 20).translate(0, 17, 0), new THREE.CylinderGeometry(5.5, 5, 3.4, 28).translate(0, 21, 0)];
+  for (let k = 0; k < 5; k++) { const g = new THREE.PlaneGeometry(1, 1, 14, 18), q = g.attributes.position; for (let i = 0; i < q.count; i++) { const v = q.getY(i) + 0.5, u = q.getX(i) * 2, w = 6.6 * Math.sin(Math.PI * Math.min(1, 0.07 + v * 0.86)) ** 0.85, r = 1 + v * 16.5; q.setXYZ(i, u * w * (1 + 0.05 * Math.sin(v * 22)), 34 + 8 * v - 11 * v ** 2.4 - 1.3 * u * u * (0.4 + v), r); } g.rotateY((k / 5) * Math.PI * 2); g.computeVertexNormals(); petals.push(g); }
+  tower.add(shadowed(new THREE.Mesh(mergeGeometries(petals), cloth)), shadowed(new THREE.Mesh(mergeGeometries(stem), std({ color: 0xd9d6cc, roughness: 0.6 })))); group.add(place(tower, T, T.def.pit.from + 14, 35.5));
+}
+
 function treeKinds() {
   const R = rng(12), kinds = [];
   const card = (w, h, m, n) => { const g = new THREE.PlaneGeometry(w, h); g.applyMatrix4(m); const N = g.attributes.normal; for (let i = 0; i < 4; i++) N.setXYZ(i, n.x, n.y, n.z); return g; };
@@ -251,16 +266,16 @@ function treeKinds() {
 }
 
 // Real foliage is far duller than it looks: pull the greens towards olive.
-const TONE = { needle: [0.8, [0.86, 0.92, 0.6]], leaf: [0.66, [0.8, 0.72, 0.56]], palm: [0.8, [0.85, 0.9, 0.55]], autumn: [0.86, [1, 0.86, 0.7]] };
+const TONE = { needle: [0.8, [0.86, 0.92, 0.6]], leaf: [0.66, [0.8, 0.72, 0.56]], palm: [0.8, [0.85, 0.9, 0.55]], blossom: [0.95, [1, 0.84, 0.92]], autumn: [0.86, [1, 0.86, 0.7]] };
 const LEAF = (kind, gain = 1, snow = false) => `diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.3, .6, .1))), diffuseColor.rgb, ${TONE[kind][0].toFixed(2)}) * vec3(${TONE[kind][1].map((v) => (v * gain).toFixed(3))});${snow ? ' diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.42, .47, .55), .72 * smoothstep(.25, .85, dot(normalize(vNormal), (viewMatrix * vec4(0., 1., 0., 0.)).xyz)));' : ''}`;
 
 function forest(renderer, track, terrain, group, quality, mirror, ground, look) {
-  const T = track.terrain, R = rng(2024), kinds = treeKinds(), dens = { low: 0.35, medium: 0.7, high: 1 }[quality] ?? 1, { mix, dense, snow = false, leaf: fall } = look.trees;
-  const leafT = { leaf: TX.leafTexture(fall), needle: TX.needleTexture(), palm: TX.palmTexture() }, tone = (K) => (K.type === 'leaf' && fall ? fall : K.type), all = mix[0] + mix[1] + mix[2] + mix[3], first = track.def.theme === 'forest';
+  const T = track.terrain, R = rng(2024), kinds = treeKinds(), dens = { low: 0.35, medium: 0.7, high: 1 }[quality] ?? 1, { mix, dense, snow = false, leaf } = look.trees, leaves = [leaf].flat(), hue = (i) => (i < 2 ? leaves[i % leaves.length] : '') || ''; // other leaf colors for the round and the tall trees
+  const mapOf = (K, i) => (K.type === 'leaf' ? TX.leafTexture(hue(i)) : K.type === 'needle' ? TX.needleTexture() : TX.palmTexture()), tone = (K, i) => (K.type === 'leaf' && hue(i) ? hue(i) : K.type), all = mix[0] + mix[1] + mix[2] + mix[3], first = track.def.theme === 'forest';
   const bark = std({ color: 0x4b3f33, roughness: 1 });
   const lists = kinds.map(() => []), farLists = kinds.map(() => []);
   const dummy = new THREE.Object3D();
-  const add = (list, x, y, z, s) => { dummy.position.set(x, y, z); dummy.rotation.set(0, R() * 6.28, 0); dummy.scale.set(s, s * (0.88 + R() * 0.3), s); dummy.updateMatrix(); list.push([dummy.matrix.clone(), fall ? new THREE.Color().setHSL(0.06 + R() * 0.09, 0.12 + R() * 0.24, 0.62 + R() * 0.3) : new THREE.Color().setHSL(0.17 + R() * 0.13, 0.12 + R() * 0.24, 0.55 + R() * 0.34)]); };
+  const add = (list, x, y, z, s) => { dummy.position.set(x, y, z); dummy.rotation.set(0, R() * 6.28, 0); dummy.scale.set(s, s * (0.88 + R() * 0.3), s); dummy.updateMatrix(); list.push([dummy.matrix.clone(), leaf ? new THREE.Color().setHSL(0.06 + R() * 0.09, 0.12 + R() * 0.24, 0.62 + R() * 0.3) : new THREE.Color().setHSL(0.17 + R() * 0.13, 0.12 + R() * 0.24, 0.55 + R() * 0.34)]); };
   // Conifers grow in patches; the other kinds are mixed.
   const pick = (x, z) => { if (first) return fbm(x / 170 + 9, z / 170, 3) > 0.52 ? 2 : R() < 0.5 ? 0 : 1; let v = R() * all; for (let i = 0; i < 4; i++) if ((v -= mix[i]) < 0) return i; return 0; };
   const area = (T.nx * T.nz * T.cell * T.cell) / 1.69e6, cx = T.x0 + (T.nx * T.cell) / 2, cz = T.z0 + (T.nz * T.cell) / 2, wide = (T.nx * T.cell) / 1720, high = (T.nz * T.cell) / 980, line = track.land.form === 'peaks' ? 150 : Infinity; // no trees above the tree line
@@ -280,14 +295,14 @@ function forest(renderer, track, terrain, group, quality, mirror, ground, look) 
   }
   let bush = null;
   kinds.forEach((K, i) => {
-    if (!mix[i] && i) return; const leafMat = std({ map: leafT[K.type], alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.9, envMapIntensity: 0.75 });
+    if (!mix[i] && i) return; const leafMat = std({ map: mapOf(K, i), alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.9, envMapIntensity: 0.75 });
     leafMat.alphaToCoverage = true;
     // Foliage: always light the card by its outward normal, and let some sun through.
     leafMat.onBeforeCompile = (s) => {
-      s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;').replace('#include <alphatest_fragment>', `#include <alphatest_fragment>\n${LEAF(tone(K), 1, snow)}`)
+      s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;').replace('#include <alphatest_fragment>', `#include <alphatest_fragment>\n${LEAF(tone(K, i), 1, snow)}`)
         .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= .2; material.specularF90 *= .2;').replace('#include <lights_fragment_end>', THIN(K.type === 'needle' ? 0.5 : 0.2)).replace('#include <opaque_fragment>', 'outgoingLight += diffuseColor.rgb * .05;\n#include <opaque_fragment>');
     };
-    leafMat.customProgramCacheKey = () => `leaf-${tone(K)}-${snow}`; if (!i) bush = { leaf: K.leaf, material: leafMat }; if (!mix[i]) return;
+    leafMat.customProgramCacheKey = () => `leaf-${tone(K, i)}-${snow}`; if (!i) bush = { leaf: K.leaf, material: leafMat }; if (!mix[i]) return;
     const list = lists[i], leaf = new THREE.InstancedMesh(K.leaf, leafMat, list.length), trunk = new THREE.InstancedMesh(K.trunk, bark, list.length);
     list.forEach(([m, c], q) => { leaf.setMatrixAt(q, m); leaf.setColorAt(q, c); trunk.setMatrixAt(q, m); });
     leaf.frustumCulled = trunk.frustumCulled = false; group.add(shadowed(leaf, true, quality !== 'low'), shadowed(trunk, true, quality !== 'low')); mirror.hide.push(leaf, trunk);
@@ -295,14 +310,14 @@ function forest(renderer, track, terrain, group, quality, mirror, ground, look) 
     // Distant trees are pictures of the near ones.
     const size = 256, rt = new THREE.WebGLRenderTarget(size, size, { colorSpace: THREE.SRGBColorSpace, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), sc = new THREE.Scene(), w = K.height * 0.5;
     const cam = new THREE.OrthographicCamera(-w, w, K.height, 0, -20, 20);
-    const flat = new THREE.MeshLambertMaterial({ map: leafT[K.type], alphaTest: 0.4, side: THREE.DoubleSide }), sunL = new THREE.DirectionalLight(0xffffff, 1.7); sunL.position.set(0.6, 1, 0.8);
+    const flat = new THREE.MeshLambertMaterial({ map: mapOf(K, i), alphaTest: 0.4, side: THREE.DoubleSide }), sunL = new THREE.DirectionalLight(0xffffff, 1.7); sunL.position.set(0.6, 1, 0.8);
     sc.add(new THREE.Mesh(K.leaf, flat), new THREE.Mesh(K.trunk, new THREE.MeshLambertMaterial({ color: 0x4b3f33 })), sunL, new THREE.HemisphereLight(0xcfe0ff, 0x3a3f22, 1.4));
     const old = renderer.getClearAlpha(), oc = renderer.getClearColor(new THREE.Color()), tm = renderer.toneMapping; renderer.toneMapping = THREE.NoToneMapping;
     renderer.setRenderTarget(rt); renderer.setClearColor(0x2c3a1c, 0); renderer.clear(); renderer.render(sc, cam); renderer.setRenderTarget(null); renderer.setClearColor(oc, old); renderer.toneMapping = tm;
     const q1 = new THREE.PlaneGeometry(w * 2, K.height); q1.translate(0, K.height / 2, 0); const imp = mergeGeometries([q1, q1.clone().rotateY(Math.PI / 2)]);
     const N = imp.attributes.normal; for (let v = 0; v < N.count; v++) N.setXYZ(v, 0, 1, 0);
     const fl = farLists[i], far = new THREE.InstancedMesh(imp, new THREE.MeshLambertMaterial({ map: rt.texture, alphaTest: 0.35, side: THREE.DoubleSide }), fl.length);
-    far.material.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;').replace('#include <alphatest_fragment>', `#include <alphatest_fragment>\n${LEAF(tone(K), 1.45, snow)}`).replace('#include <lights_fragment_end>', THIN(0.35)); }; far.material.customProgramCacheKey = () => `far-${tone(K)}-${snow}`; far.material.userData.own = [rt];
+    far.material.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;').replace('#include <alphatest_fragment>', `#include <alphatest_fragment>\n${LEAF(tone(K, i), 1.45, snow)}`).replace('#include <lights_fragment_end>', THIN(0.35)); }; far.material.customProgramCacheKey = () => `far-${tone(K, i)}-${snow}`; far.material.userData.own = [rt];
     fl.forEach(([m, c], q) => { far.setMatrixAt(q, m); far.setColorAt(q, c); }); far.frustumCulled = false; group.add(far);
     // Car paint reflects pictures of the near trees too: far cheaper, and no one can tell in a curved panel.
     const twin = new THREE.InstancedMesh(imp, far.material, list.length); list.forEach(([m, c], q) => { twin.setMatrixAt(q, m); twin.setColorAt(q, c); }); twin.frustumCulled = false; twin.visible = false; group.add(twin); mirror.show.push(twin);
@@ -340,14 +355,14 @@ function verge(track, group, quality, tint) {
 }
 
 export function buildWorld(renderer, scene, track, noise, quality) {
-  const group = new THREE.Group(), look = THEMES[track.def.theme], share = { low: 0.5, medium: 0.8, high: 1 }[quality] ?? 1; scene.add(group);
+  const group = new THREE.Group(), look = lookOf(track), share = { low: 0.5, medium: 0.8, high: 1 }[quality] ?? 1; scene.add(group);
   let ribbon = buildRibbon(track, noise); const terrain = buildTerrain(track, noise), ground = new Ground(track);
   group.add(ribbon, terrain);
   barriers(track, group);
   const out = structures(track, group, ground); let turn = null;
   out.mirror = { hide: [], show: [] };
   if (track.def.sea) sea(track, group, noise, track.def.theme);
-  if (look.city) city(ground, group, share); if (look.turbines) turn = turbines(ground, group, look.turbines);
+  if (look.city) city(ground, group, share); if (look.turbines) turn = turbines(ground, group, look.turbines); if (look.fest) turn = festive(track, ground, group);
   if (look.rocks) rocks(ground, group, look.rocks, share); if (look.cactus) cacti(ground, group, look.cactus * share);
   const bush = forest(renderer, track, terrain, group, quality, out.mirror, ground, look); if (look.shrubs) shrubs(ground, group, Math.round(look.shrubs * share), bush, track.def.theme);
   const chunks = verge(track, group, quality, look.tufts); out.mirror.hide.push(...chunks);

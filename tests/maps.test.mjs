@@ -3,14 +3,19 @@ import assert from 'node:assert/strict';
 import { Track, SURF, outline } from '../src/sim/track.js';
 import { CIRCUITS, LANDS, circuitById } from '../src/sim/circuit.js';
 import { Race, DT } from '../src/sim/race.js';
-import { CHOICES, readCars } from '../src/net/protocol.js';
+import { CHOICES, ROOM_DEFAULTS, cleanSettings, readCars } from '../src/net/protocol.js';
 import { packCars, applyCars } from '../src/net/cars.js';
+import { mapCards } from '../src/ui/maps.js';
 
 const all = CIRCUITS.map((c) => [c, new Track(c)]);
 
-test('there are eleven different maps, and rooms know all of them', () => {
-  assert.equal(CIRCUITS.length, 11); for (const k of ['id', 'name', 'about', 'theme']) assert.equal(new Set(CIRCUITS.map((c) => c[k])).size, 11, k); assert.deepEqual(CHOICES.track, [...CIRCUITS.map((c) => c.id), 'random']);
+test('there are twelve different maps, and rooms know all of them', () => {
+  assert.equal(CIRCUITS.length, 12); for (const k of ['id', 'name', 'about', 'theme']) assert.equal(new Set(CIRCUITS.map((c) => c[k])).size, 12, k); assert.deepEqual(CHOICES.track, [...CIRCUITS.map((c) => c.id), 'random']);
   assert.ok(CIRCUITS.every((c) => LANDS[c.theme])); assert.equal(circuitById('nonsense').id, 'kestrel'); assert.ok(CIRCUITS.every((c) => outline(c).length > 100));
+});
+
+test('every map has a picture to choose it by', () => {
+  const html = mapCards({ on: 'sepang' }); assert.equal(html.match(/<path d="M/g).length, CIRCUITS.length); assert.ok(!/NaN|undefined/.test(html));
 });
 
 for (const [c, T] of all) test(`${c.name}: the course closes, has room for the pits and does not run into itself`, () => {
@@ -37,7 +42,7 @@ test('qualifying starts behind the line on every map, also where the straight is
   }
 });
 
-const T = all.at(-1)[1], names = (n) => Array.from({ length: n }, (_, i) => ({ name: `C${i}`, code: `C${i}`, num: i + 1, bot: i > 0, player: i === 0 }));
+const T = all.find(([c]) => c.id === 'starling')[1], names = (n) => Array.from({ length: n }, (_, i) => ({ name: `C${i}`, code: `C${i}`, num: i + 1, bot: i > 0, player: i === 0 }));
 test('the car of a player who is away stands still as a ghost, and drives on from there', () => {
   const r = new Race(T, { mode: 'race', laps: 2, seed: 4, net: true, goAt: 2, grid: names(4) }), [me] = r.entries; r.autopilot(me); let hits = 0; const run = (s) => { for (let i = 0; i < s * 120; i++) { r.step(DT); for (const e of r.drain()) if (e.type === 'hit' && (e.car === me.car || e.other === me.car)) hits++; } };
   run(30); const lap = me.lap, moved = me.progress; r.park(me); assert.equal(me.driver, null); run(1); const { x, z } = me.car, { lapT } = me; assert.ok(me.car.out, 'nobody can hit it'); assert.equal(me.car.speed, 0); hits = 0; run(60); assert.deepEqual([me.car.x, me.car.z, me.lap], [x, z, lap]); assert.equal(hits, 0); assert.ok(Math.abs(me.progress - moved) < 1); assert.ok(me.lapT > lapT + 59, 'the clock goes on');
@@ -55,4 +60,9 @@ test('someone who left before the start of qualifying or the race is picked up w
 
 test('practice laps: as many as asked for, without penalties', () => {
   const r = new Race(T, { mode: 'qualify', warm: 3, seed: 4, net: true, clock: -2, grid: names(2).map((g) => ({ ...g, release: 4 })) }); for (const e of r.entries) r.autopilot(e); let k = 0; while (!r.entries.every((e) => e.done) && k++ < 120 * 400) { r.step(DT); r.drain(); } assert.deepEqual(r.entries.map((e) => [e.laps.length, e.penalty]), [[3, 0], [3, 0]]); assert.ok(r.entries.every((e) => e.car.fuel > 0.5));
+});
+
+test('Sepang is laid out like the real circuit, and Chinese New Year is a choice of its own', () => {
+  const [c, S] = all.find(([q]) => q.id === 'sepang'); assert.ok(Math.abs(S.L - 5543) < 60, `${S.L} m, the real one has 5543`); let turned = 0; for (let i = 0; i < S.n; i++) turned += S.k[i] * S.ds; assert.ok(Math.abs(Math.abs(turned) - 2 * Math.PI) < 0.1); assert.ok(c.fest); assert.equal(CIRCUITS.filter((q) => q.fest).length, 1);
+  assert.equal(ROOM_DEFAULTS.cny, 0, 'off until someone wants it'); for (const [given, kept] of [[1, 1], [0, 0], [7, 1], ['yes', 0], [undefined, 0]]) assert.equal(cleanSettings({ track: 'sepang', cny: given }).cny, kept, String(given));
 });

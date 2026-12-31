@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { THEMES } from './themes.js';
+import { lookOf } from './themes.js';
 import { WATER, WATER_GLSL, MIRROR_GLSL } from './water.js';
 
 const mod = (a, n) => ((a % n) + n) % n;
@@ -8,7 +8,7 @@ const SHADE = /* glsl */ `
   uniform sampler2D uNoise, uFine, uMacro; uniform float uLen, uWet, uPitWall;
   ${WATER_GLSL}
   ${MIRROR_GLSL}
-  varying vec3 vW; varying float vUp; uniform vec3 uLand[9]; uniform vec4 uLook; uniform float uSea;
+  varying vec3 vW; varying float vUp; uniform vec3 uLand[9], uCurb[2]; uniform vec4 uLook; uniform float uSea;
   #ifdef TRACK
   varying vec4 vA, vB; varying vec2 vC;
   #endif
@@ -124,7 +124,7 @@ const SHADE = /* glsl */ `
     }
     if (curb > .5 && past > -w) {
       float on = band(past, 0., 1.25, w), st = smoothstep(.5 - .02, .5 + .02, abs(fract(s / 3.) - .5) * 2.);
-      vec3 c = mix(vec3(.42, .022, .018), vec3(.62, .61, .58), st) * (.7 + .4 * N(p * .37).g);
+      vec3 c = mix(uCurb[0], uCurb[1], st) * (.7 + .4 * N(p * .37).g);
       c *= 1. - .5 * exp(-past * 3.2) * .8; float rib = sin(s * 9.);
       col = mix(col, c, on); if (on > .5) { gBump = vec3(0.); gRough = .62; gSpec = .8; col *= .86 + .14 * rib; }
     }
@@ -142,9 +142,9 @@ const SHADE = /* glsl */ `
 export function groundMaterial(noise, track, isTrack) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
   m.defines = { ...m.defines, ...(isTrack ? { TRACK: 1 } : {}) };
-  const look = THEMES[track.def.theme];
+  const look = lookOf(track), curbs = look.curbs ?? [[0.42, 0.022, 0.018], [0.62, 0.61, 0.58]];
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, WATER, { uLand: { value: look.ground.map((c) => new THREE.Vector3(...c)) }, uLook: { value: new THREE.Vector4(...look.look) }, uSea: { value: track.def.sea?.level ?? -1e4 }, uNoise: { value: noise }, uLen: { value: track.L }, uWet: { value: track.wet }, uPitWall: { value: track.pit.wallOffset } });
+    Object.assign(s.uniforms, WATER, { uCurb: { value: curbs.map((c) => new THREE.Vector3(...c)) }, uLand: { value: look.ground.map((c) => new THREE.Vector3(...c)) }, uLook: { value: new THREE.Vector4(...look.look) }, uSea: { value: track.def.sea?.level ?? -1e4 }, uNoise: { value: noise }, uLen: { value: track.L }, uWet: { value: track.wet }, uPitWall: { value: track.pit.wallOffset } });
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vW; varying float vUp;\n${isTrack ? 'attribute vec4 aA, aB; attribute vec2 aC; varying vec4 vA, vB; varying vec2 vC;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\nvW = (modelMatrix * vec4(position, 1.)).xyz; vUp = normal.y;${isTrack ? 'vA = aA; vB = aB; vC = aC;' : ''}`);
@@ -166,7 +166,7 @@ export function groundMaterial(noise, track, isTrack) {
         if (gPool > .01) reflectedLight.directDiffuse += directLight.color * diffuseColor.rgb * (caustic(vW.xz * 1.5) * (.05 + 1.2 * smoothstep(.35, .7, N(vW.xz * .21).g)) - .06) * gPool * saturate(dot(geometryViewDir, normalize(vNormal)) * 2.2) / (1. + dot(vViewPosition, vViewPosition) * .0012);
         #endif`);
   };
-  m.customProgramCacheKey = () => (isTrack ? 'ground-track-4' : 'ground-wild-4');
+  m.customProgramCacheKey = () => (isTrack ? 'ground-track-5' : 'ground-wild-5');
   return m;
 }
 

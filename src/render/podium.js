@@ -41,7 +41,7 @@ export class Podium {
     add(new THREE.BoxGeometry(STEP * 3 + 2.4, 0.04, DEEP + 3.4).translate(0, 0.02, 0.9), std({ color: 0x6d0f14, roughness: 0.95 }));
     this.men = liveries.map((l, k) => { const m = driver(l); m.P = PLACES[k]; m.g.visible = false; g.add(m.g); return m; });
     if (this.men[0]) { this.cup = trophy(); this.men[0].arms[1].low.add(this.cup); this.cup.position.set(0, -0.3, 0); this.cup.rotation.x = Math.PI; this.cup.visible = false; }
-    const N = 520, R = rng(9), cols = [0xe8b923, 0xf4f1e8, 0xff6a13, ...liveries.flatMap((l) => [l.a, l.b])], c = new THREE.Color();
+    const N = 520, R = rng(9), cols = [0xe8b923, 0xf4f1e8, ...(track.fest ? [0xd3141b, 0xd3141b, 0xe8b923, 0xe8b923] : [0xff6a13]), ...liveries.flatMap((l) => [l.a, l.b])], c = new THREE.Color();
     this.paper = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.055, 0.1), new THREE.MeshStandardMaterial({ color: 0xffffff, side: THREE.DoubleSide, roughness: 0.6 }), N); this.paper.frustumCulled = false; this.paper.visible = false;
     this.bits = Array.from({ length: N }, (_, k) => { this.paper.setColorAt(k, c.set(cols[k % cols.length])); return { x: (R() - 0.5) * 13, z: (R() - 0.5) * 9 + 1, y: R() * 8, v: 0.75 + R() * 0.7, a: R() * 6.28, w: 2 + R() * 5, d: R() * 6 }; }); g.add(this.paper); this.dummy = new THREE.Object3D(); this.update(0);
   }
