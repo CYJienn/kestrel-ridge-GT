@@ -67,7 +67,7 @@ button { cursor: pointer; border: 0; background: none; }
 .side { width: min(35rem, 100%); height: max-content; min-height: 100%; padding: clamp(1.2rem, 4vh, 3rem) clamp(1.1rem, 3vw, 2.8rem); background: rgba(13, 16, 19, .9); display: flex; flex-direction: column; gap: clamp(.5rem, 1.45vh, 1.1rem); }
 .side h1 { font: italic 800 clamp(2.6rem, 8.4vh, 4.7rem)/.84 'Barlow Condensed', Arial; } .side h1 em { color: var(--hot); }
 .side h2 { font: italic 800 2.6rem/1 'Barlow Condensed', Arial; }
-.side p { color: var(--dim); font-size: 1.12rem; max-width: 30rem; }
+.side p { color: var(--dim); font-size: 1.12rem; max-width: 30rem; } .side .by { font-size: 1.25rem; } .by b { color: var(--text); font-weight: 700; }
 .opt { display: grid; grid-template-columns: 7.6rem 1fr; align-items: center; gap: .35rem .8rem; border: 0; padding: 0; min-width: 0; } .opt legend, .opt > span { font-size: 1.12rem; color: var(--dim); float: left; }
 .seg { display: flex; flex-wrap: wrap; gap: .3rem; }
 .seg button { padding: .26rem .78rem .32rem; min-height: 2.1rem; font-size: 1.12rem; font-weight: 600; background: rgba(255, 255, 255, .09); border-radius: .25rem; } .seg button:hover { background: rgba(255, 255, 255, .18); }

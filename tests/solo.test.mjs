@@ -41,11 +41,11 @@ test('a solo race goes through qualifying, grid, race and results like a room do
 });
 
 test('a solo championship: practice lap, two maps, votes, podium and final standings', async () => {
-  const g = new Game({ settings: { max: 5, laps: 1, races: 2, warm: 1, limit: 3 }, levels: ['elite', 'pro', 'amateur', 'rookie'] }), N = g.net; await soon(); g.onRoom = () => { if (N.stage?.kind === 'vote' && !N.stage.picks[N.id]) N.send({ t: 'map', id: 'starling' }); };
+  const g = new Game({ settings: { max: 5, laps: 1, races: 2, warm: 1, limit: 3 }, levels: ['elite', 'pro', 'amateur', 'rookie'] }), N = g.net; await soon(); g.onRoom = () => { if (N.stage?.kind === 'vote' && !N.stage.picks[N.id]) N.send({ t: 'map', id: 'cinder' }); };
   N.send({ t: 'start' }); await soon(); assert.equal(g.race.opt.warm, 1); assert.equal(g.race.entries.length, 1, 'bots do not practice'); await g.play(250, 0.4, () => g.kinds.length > 1); assert.equal(g.kinds[1], 'qualify'); assert.equal(g.race.entries.length, 5);
   await g.play(900, 0.4, () => N.room.cup?.done === 1); const one = g.results[0]; assert.equal(one.track, 'kestrel'); assert.deepEqual([one.no, one.of], [1, 2]); const fast = one.rows.find((q) => q.fast); assert.equal(fast.best, Math.min(...one.rows.filter((q) => q.clean && q.done).map((q) => q.best)));
   assert.deepEqual(one.rows.map((q) => q.pts - (q.fast ? 1 : 0)), [25, 18, 15, 12, 10]);
-  await g.play(1500, 0.4, () => g.final); assert.deepEqual(g.stages, ['result', 'table', 'vote', 'load', 'result', 'podium']); assert.equal(g.results[1].track, 'starling', 'the map that was voted for'); assert.equal(g.track.id, 'starling');
+  await g.play(1500, 0.4, () => g.final); assert.deepEqual(g.stages, ['result', 'table', 'vote', 'load', 'result', 'podium']); assert.equal(g.results[1].track, 'cinder', 'the map that was voted for'); assert.equal(g.track.id, 'cinder');
   const { rows, races } = g.final; assert.equal(races, 2); assert.equal(rows.reduce((a, q) => a + q.pts, 0), 2 * (25 + 18 + 15 + 12 + 10 + 1)); assert.equal(rows.reduce((a, q) => a + q.wins, 0), 2); assert.equal(rows.reduce((a, q) => a + q.pods, 0), 6); assert.ok(rows.every((q, i) => !i || q.pts <= rows[i - 1].pts));
   assert.equal(N.room.phase, 'lobby');
 });

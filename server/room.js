@@ -1,6 +1,6 @@
 // The rules of a room: who is in it, who is the host, and the way from lobby to practice laps to qualifying to race to results,
 // and in a championship on to the next map. Nothing here knows about Cloudflare, so the tests can run it in Node.
-import { VERSION, MAX_CARS, MIN_CARS, CHOICES, ROOM_DEFAULTS, POINTS, FASTEST_POINT, cleanSettings, cleanName, cleanCar, readHead } from '../src/net/protocol.js';
+import { VERSION, MAX_CARS, MIN_CARS, CHOICES, ROOM_DEFAULTS, POINTS, FASTEST_POINT, lapsFor, cleanSettings, cleanName, cleanCar, readHead } from '../src/net/protocol.js';
 import { CIRCUITS, circuitById } from '../src/sim/circuit.js';
 
 const BOTS = 24;                  // names in the roster
@@ -212,7 +212,7 @@ export class RoomCore {
 
   #open(kind, entries, wait, extra) {
     const d = this.data; d.sessions = (d.sessions + 1) & 0xffff; this.last.clear();
-    d.session = { n: d.sessions, kind, track: d.next, base: this.io.now() + wait * 1000, seed: Math.floor(this.io.random() * 1e6), settings: { ...d.settings }, entries, ...(d.cup && { no: d.cup.done + 1, of: d.cup.races }), ...extra };
+    d.session = { n: d.sessions, kind, track: d.next, base: this.io.now() + wait * 1000, seed: Math.floor(this.io.random() * 1e6), settings: { ...d.settings, laps: lapsFor(d.settings, d.next) }, entries, ...(d.cup && { no: d.cup.done + 1, of: d.cup.races }), ...extra };
     d.stage = null; this.runners = []; for (const s of d.seats) s.prac = false;
     this.#room(); this.#all({ t: 'session', session: d.session }); this.#assign(); this.#deadline(); this.save();
   }

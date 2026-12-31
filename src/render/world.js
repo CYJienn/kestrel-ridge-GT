@@ -6,6 +6,10 @@ import { buildRibbon, buildTerrain } from './ground.js';
 import { THIN } from './shadows.js';
 import { lookOf } from './themes.js';
 import { festive } from './festive.js';
+import { marina } from './marina.js';
+import { sepang } from './sepang.js';
+import { flagTexture } from './flags.js';
+import { CROWD, shadowed, grandstand, pitBuilding, tower, marshalPost, mast, truck } from './venue.js';
 import { Ground, sea, rocks, cacti, shrubs, turbines, city } from './scenery.js';
 
 const mod = (a, n) => ((a % n) + n) % n;
@@ -41,7 +45,6 @@ function box(w, h, d, x, y, z, ry = 0) {
 function place(obj, track, s, d, yaw = 0) {
   const p = track.worldAt(mod(s, track.L), d); obj.position.set(p.x, track.visualHeight(Math.round(mod(s, track.L) / track.ds) % track.n, d, p.x, p.z), p.z); obj.rotation.y = p.yaw + yaw; return obj;
 }
-const shadowed = (m, c = true, r = true) => { m.castShadow = c; m.receiveShadow = r; return m; };
 
 function barriers(track, group) {
   const T = track, lin = (i) => T.linS(i * T.ds);
@@ -107,50 +110,29 @@ function zones(T) {
   for (const z of out) { let k = 0; while (k++ < 260 && T.lineV[(z[1] + 1) % T.n] < T.lineV[z[1] % T.n]) z[1]++; } return out;
 }
 
-function structures(track, group, ground) {
-  const T = track, out = {}, brake = zones(T), P = T.def.pit, [from, to] = T.def.straight, tex = TX.boardTexture();
+function structures(track, group, ground, share) {
+  const T = track, out = { stands: [], bangs: [] }, brake = zones(T), P = T.def.pit, [from, to] = T.def.straight, tex = TX.boardTexture();
   const grey = std({ color: 0x8f959a, roughness: 0.7 }), dark = std({ color: 0x25292d, roughness: 0.6 }), white = std({ color: 0xe3e2dc, roughness: 0.6 });
   const metal = std({ color: 0x8b9196, metalness: 0.7, roughness: 0.4 });
 
-  // Pit building: garages below, glass above
-  const len = P.laneTo - P.laneFrom - 125, mid = (T.pit.laneFrom + T.pit.laneTo) / 2 + 20, D = -(T.pit.offset + 12.2);
-  const face = TX.garageTexture(); face.repeat.set(len / 27, 1);
-  const pb = new THREE.Group(), front = new THREE.Mesh(new THREE.PlaneGeometry(len, 9.4), std({ map: face, roughness: 0.45, envMapIntensity: 1.3 }));
-  front.material.userData.own = [face]; front.rotation.y = Math.PI / 2; front.position.set(0, 4.7, 0); pb.add(front);
-  pb.add(shadowed(new THREE.Mesh(mergeGeometries([box(14, 9.4, len, -7.05, 4.7, 0), box(17.5, 0.5, len + 3, -5.4, 9.65, 0), box(1.2, 0.35, len, 0.9, 5.35, 0)]), white)));
-  place(pb, T, mid, D, 0); group.add(pb);
-  const tower = new THREE.Mesh(mergeGeometries([box(9, 19, 11, 0, 9.5, 0), box(11, 3.4, 13, 0, 20, 0)]), white);
-  group.add(shadowed(place(tower, T, 8, D - 7)));
-  const glass = new THREE.Mesh(box(11.1, 2, 13.1, 0, 20, 0), std({ color: 0x142028, roughness: 0.08, metalness: 0.6 })); group.add(place(glass, T, 8, D - 7));
+  // Pit building and race control
+  const V = { ...T.def.venue }; if (V.sign) V.sign = { ...V.sign, flag: flagTexture(V.sign.flag) }; const night = !!T.def.night, accent = V.accent ?? 0xb3261e, len = P.laneTo - P.laneFrom - (V.cut ?? 125), mid = (T.pit.laneFrom + T.pit.laneTo) / 2 + (V.shift ?? 20), D = -(T.pit.offset + 12.2);
+  const pb = pitBuilding({ len, decks: V.decks ?? 1, accent, night }); place(pb, T, mid, D, 0); group.add(pb); out.pits = { s: mid, d: D, len, top: pb.userData.top };
+  group.add(place(tower({ night, accent }), T, V.tower ?? 8, D - 7 - (V.decks > 1 ? 14 : 0)));
 
   // Grandstands
-  const crowd = TX.crowdTexture(); crowd.wrapS = THREE.RepeatWrapping;
-  const crowdMat = std({ map: crowd, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 1 }), seat = std({ color: 0x3c5876, roughness: 0.8 });
-  const tents = [], stand = (s, side, L, rows, gap = 7) => {
-    const lin = T.linS(mod(s, T.L)), open = T.def.theme === 'sepang' && rows >= 13; // these get another kind of roof
-    const i = Math.floor(mod(s, T.L) / T.ds) % T.n, g = new THREE.Group(), steps = [], ppl = [], w = 0.95, h = 0.52;
-    for (let r = 0; r < rows; r++) {
-      steps.push(box(w, 0.35 + h, L, r * w, 1.6 + r * h, 0));
-      const q = new THREE.PlaneGeometry(L, 1.02), uv = q.attributes.uv, off = r * 0.37;
-      for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * (L / 30) + off, uv.getY(k));
-      q.rotateY(-Math.PI / 2); q.translate(r * w - 0.12, 2.42 + r * h, 0); ppl.push(q);
-    }
-    g.add(shadowed(new THREE.Mesh(mergeGeometries(steps), seat)), shadowed(new THREE.Mesh(mergeGeometries(ppl), crowdMat), false));
-    const top = rows * h + 5.6, dep = rows * w, fr = [box(0.35, open ? rows * h : top, 0.35, dep, (open ? rows * h : top) / 2, 0)], n = Math.max(2, Math.round(L / 12));
-    const beams = [box(0.4, rows * h + 2, L, dep + 0.2, (rows * h + 2) / 2, 0)]; if (open) for (const e of [-L / 3, 0, L / 3]) tents.push([s + e, side, gap + dep * 0.62]); else beams.push(box(dep + 3.4, 0.22, L + 2, dep / 2 - 0.6, top, 0));
-    if (!open) for (let k = 0; k <= n; k++) { const z = -L / 2 + (k * L) / n; fr.push(box(0.3, top, 0.3, dep, top / 2, z), box(dep + 3, 0.35, 0.18, dep / 2 - 0.6, top - 0.28, z)); }
-    g.add(shadowed(new THREE.Mesh(mergeGeometries(beams), white)), shadowed(new THREE.Mesh(mergeGeometries(fr), metal)));
-    const bar = side > 0 ? T.barL[i] : T.barR[i];
-    place(g, T, s, side * (bar + gap), side > 0 ? 0 : Math.PI); group.add(g);
-    const c = T.worldAt(mod(s, T.L), side * (bar + gap + dep / 2)); for (let a = -L / 2; a <= L / 2; a += 10) ground.take(c.x + Math.sin(c.yaw) * a, c.z + Math.cos(c.yaw) * a, dep / 2 + 4);
+  const tents = []; let made = 0, stand = (s, side, L, rows, gap = 7, more = {}) => {
+    const open = T.def.theme === 'sepang' && rows >= 13; // these get another kind of roof
+    const i = Math.floor(mod(s, T.L) / T.ds) % T.n, g = grandstand({ L, rows, seats: V.seats, accent, share, night, seed: ++made, roof: open ? 'none' : V.roof ?? 'wing', ...more }), dep = g.userData.dep, bar = side > 0 ? T.barL[i] : T.barR[i]; if (open) for (const e of [-L / 3, 0, L / 3]) tents.push([s + e, side, gap + dep * 0.62]);
+    place(g, T, s, side * (bar + gap), side > 0 ? 0 : Math.PI); if (more.lift) { const q = box(dep + 1.4, more.lift + 2, L + 0.6, dep / 2 - 0.2, -more.lift / 2 - 0.9, 0); g.add(shadowed(new THREE.Mesh(q, white))); g.position.y += more.lift; } group.add(g);
+    const c = T.worldAt(mod(s, T.L), side * (bar + gap + dep / 2)); out.stands.push({ x: c.x, z: c.z, tx: Math.sin(c.yaw), tz: Math.cos(c.yaw), half: L / 2, size: clamp((L * rows) / 1000, 0.45, 1.1) }); for (let a = -L / 2; a <= L / 2; a += 10) ground.take(c.x + Math.sin(c.yaw) * a, c.z + Math.cos(c.yaw) * a, dep / 2 + 5);
     return g;
   };
   for (let s = from + 125; s < to - 204; s += 115) stand(s, 1, 104, 15);
   if (T.def.stands) for (const q of T.def.stands) stand(...q);
   if (tents.length) canopies(T, group, tents, metal);
   if (!T.def.stands || T.def.more) { // on the outside of the corners that cars brake hardest for
-    if (T.def.theme === 'stadium') for (let s = to + 110; s < T.L + from - 60; s += 104) for (const side of [1, -1]) if (ground.free(s, side, 24, 92)) { stand(s, side, 92, 14, 8); break; } // seats all around
-    const most = T.def.theme === 'stadium' ? 0 : 5, seen = []; for (const [a, e] of [...brake].sort((p, q) => (T.lineV[q[0]] - T.lineV[q[1] % T.n]) - (T.lineV[p[0]] - T.lineV[p[1] % T.n]))) {
+    const seen = (T.def.stands ?? []).map((q) => q[0]), most = seen.length + 5; for (const [a, e] of [...brake].sort((p, q) => (T.lineV[q[0]] - T.lineV[q[1] % T.n]) - (T.lineV[p[0]] - T.lineV[p[1] % T.n]))) {
       const side = -Math.sign(T.lineK[e % T.n]) || 1; if (seen.length >= most) break;
       for (const [s, L, rows] of [[e * T.ds + 14, 64, 12], [e * T.ds - 20, 56, 10], [e * T.ds - 60, 48, 9], [a * T.ds, 40, 8]]) { const l = T.linS(mod(s, T.L)); if ((l > from - 60 && l < to + 60) || seen.some((q) => Math.abs(T.linS(q - s)) < 150) || !ground.free(s, side, 10 + rows, L)) continue; stand(s, side, L, rows, 9); seen.push(s); break; }
     }
@@ -162,7 +144,7 @@ function structures(track, group, ground) {
   for (const y of [6.7, 7.6]) for (const z of [-0.35, 0.35]) truss.push(box(span * 2, 0.12, 0.12, 0, y, z));
   for (let x = -span; x < span; x += 0.9) { const b = box(0.07, 1.25, 0.07, 0, 0, 0); b.rotateZ(0.75); b.translate(x + 0.45, 7.15, -0.35); truss.push(b); }
   gan.add(shadowed(new THREE.Mesh(mergeGeometries(truss), metal)));
-  const sign = TX.nameTexture(T.name.toUpperCase()), banner = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 1.2), std({ map: sign, roughness: 0.5 })); banner.material.userData.own = [sign];
+  const sign = TX.nameTexture((V.sign?.text ?? T.name).toUpperCase(), V.sign), banner = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 1.2), std({ map: sign, roughness: 0.5 })); banner.material.userData.own = [sign];
   banner.position.set(0, 7.2, -0.45); banner.rotation.y = Math.PI; const rear = banner.clone(); rear.position.z = 0.45; rear.rotation.set(0, 0, 0); gan.add(banner, rear);
   const lampOff = std({ color: 0x1a0505, roughness: 0.4 });
   out.lamps = [];
@@ -198,19 +180,18 @@ function structures(track, group, ground) {
       group.add(place(g, T, i * T.ds, side * (T.hw[i] + 3.1)));
     }
   }
+  const many = (g, m, list) => { if (!list.length) return null; const q = new THREE.InstancedMesh(g, m, list.length); list.forEach((x, k) => q.setMatrixAt(k, x)); q.frustumCulled = false; group.add(shadowed(q)); return q; }, spot = new THREE.Object3D(), at = (s, d, yaw = 0) => { place(spot, T, s, d, yaw); spot.updateMatrix(); return spot.matrix.clone(); }, paint = std({ vertexColors: true, roughness: 0.6 }), posts = [], masts = [];
   for (let s = 180; s < T.L; s += 330) {
-    const i = Math.floor(s / T.ds) % T.n, side = T.barL[i] > T.barR[i] ? -1 : 1; if (side < 0 && T.pitOn[i]) continue;
-    const g = new THREE.Group(); g.add(shadowed(new THREE.Mesh(mergeGeometries([box(2.4, 0.15, 2.4, 0, 1.6, 0), box(2.8, 0.14, 2.8, 0, 3.9, 0), ...[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => box(0.12, 3.9, 0.12, a * 1.1, 1.95, b * 1.1))]), std({ color: 0xd9772b }))));
-    group.add(place(g, T, s, side * ((side > 0 ? T.barL[i] : T.barR[i]) + 4)));
+    const i = Math.floor(s / T.ds) % T.n, side = T.barL[i] > T.barR[i] ? -1 : 1, d = side * ((side > 0 ? T.barL[i] : T.barR[i]) + 4), c = T.worldAt(s, d); if ((side < 0 && T.pitOn[i]) || ground.taken.some(([x, z, r]) => (x - c.x) ** 2 + (z - c.z) ** 2 < r * r)) continue;
+    posts.push(at(s, d, side > 0 ? 0 : Math.PI));
   }
-  for (let s = from + 25; s < to - 10; s += 95) { const g = new THREE.Group(); g.add(shadowed(new THREE.Mesh(mergeGeometries([box(0.4, 24, 0.4, 0, 12, 0), box(0.5, 2.2, 4.4, -0.4, 24.5, 0)]), metal))); group.add(place(g, T, s, T.barL[0] + 25)); }
+  many(marshalPost(), paint, posts);
+  if (!night) { for (let s = from + 25; s < to - 10; s += 95) masts.push(at(s, T.barL[0] + 26)); const [pole, glow] = mast(24); many(pole, paint, masts); const l = many(glow, std({ color: 0xffffff, roughness: 0.15, emissive: 0xfff4dc, emissiveIntensity: 0.55 }), masts); if (l) l.castShadow = false; }
 
   // Paddock trucks behind the garages
-  const R = rng(4), cols = [0xb3261e, 0x22497a, 0xe4e2da, 0x2b2f33, 0x2f6b4f, 0xd59b2d];
-  for (let k = 0; k < Math.floor((P.laneTo - P.laneFrom - 130) / 19); k++) {
-    const g = new THREE.Group(); g.add(shadowed(new THREE.Mesh(box(2.6, 3.1, 11, 0, 2.3, 0), std({ color: cols[(R() * 6) | 0], roughness: 0.45 }))), shadowed(new THREE.Mesh(box(2.4, 2.4, 2.2, 0, 1.7, 7), std({ color: 0xe9e8e3, roughness: 0.4 }))));
-    group.add(place(g, T, P.laneFrom + 65 + k * 19, D - 24 - (k % 2) * 3, Math.PI / 2));
-  }
+  const R = rng(4), cols = [0xb3261e, 0x22497a, 0x9aa3a8, 0x2b2f33, 0x2f6b4f, 0xd59b2d], lots = cols.map(() => []);
+  for (let k = 0; k < Math.floor(len / 19); k++) lots[(R() * 6) | 0].push(at(mid - len / 2 + 6 + k * 19, D - 26 - (V.decks > 1 ? 6 : 0) - (k % 2) * 3, Math.PI / 2));
+  lots.forEach((list, k) => many(truck(cols[k]), paint, list));
   out.setLights = (n) => out.lamps.forEach((col, k) => col.forEach((m) => { m.material.emissive.setRGB(k < n ? 1 : 0, 0, 0); m.material.emissiveIntensity = k < n ? 9 : 0; }));
   return out;
 }
@@ -267,7 +248,11 @@ function treeKinds() {
 
 // Real foliage is far duller than it looks: pull the greens towards olive.
 const TONE = { needle: [0.8, [0.86, 0.92, 0.6]], leaf: [0.66, [0.8, 0.72, 0.56]], palm: [0.8, [0.85, 0.9, 0.55]], blossom: [0.95, [1, 0.84, 0.92]], autumn: [0.86, [1, 0.86, 0.7]] };
+const GAIN = { needle: [1.55, 2.7], leaf: [1.15, 2.1], palm: [1.15, 1.9] }; // near and far
 const LEAF = (kind, gain = 1, snow = false) => `diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.3, .6, .1))), diffuseColor.rgb, ${TONE[kind][0].toFixed(2)}) * vec3(${TONE[kind][1].map((v) => (v * gain).toFixed(3))});${snow ? ' diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.42, .47, .55), .72 * smoothstep(.25, .85, dot(normalize(vNormal), (viewMatrix * vec4(0., 1., 0., 0.)).xyz)));' : ''}`;
+
+/** Small pictures of thin things fade away. This keeps as much of them as there is up close. */
+const MASS = '{ vec2 mq = vMapUv * vec2(textureSize(map, 0)); diffuseColor.a *= 1. + .3 * max(0., .5 * log2(max(dot(dFdx(mq), dFdx(mq)), dot(dFdy(mq), dFdy(mq))))); }';
 
 function forest(renderer, track, terrain, group, quality, mirror, ground, look) {
   const T = track.terrain, R = rng(2024), kinds = treeKinds(), dens = { low: 0.35, medium: 0.7, high: 1 }[quality] ?? 1, { mix, dense, snow = false, leaf } = look.trees, leaves = [leaf].flat(), hue = (i) => (i < 2 ? leaves[i % leaves.length] : '') || ''; // other leaf colors for the round and the tall trees
@@ -299,7 +284,7 @@ function forest(renderer, track, terrain, group, quality, mirror, ground, look) 
     leafMat.alphaToCoverage = true;
     // Foliage: always light the card by its outward normal, and let some sun through.
     leafMat.onBeforeCompile = (s) => {
-      s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;').replace('#include <alphatest_fragment>', `#include <alphatest_fragment>\n${LEAF(tone(K, i), 1, snow)}`)
+      s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;').replace('#include <alphatest_fragment>', `${MASS}\n#include <alphatest_fragment>\n${LEAF(tone(K, i), GAIN[K.type][0], snow)}`)
         .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.specularColor *= .2; material.specularF90 *= .2;').replace('#include <lights_fragment_end>', THIN(K.type === 'needle' ? 0.5 : 0.2)).replace('#include <opaque_fragment>', 'outgoingLight += diffuseColor.rgb * .05;\n#include <opaque_fragment>');
     };
     leafMat.customProgramCacheKey = () => `leaf-${tone(K, i)}-${snow}`; if (!i) bush = { leaf: K.leaf, material: leafMat }; if (!mix[i]) return;
@@ -317,7 +302,7 @@ function forest(renderer, track, terrain, group, quality, mirror, ground, look) 
     const q1 = new THREE.PlaneGeometry(w * 2, K.height); q1.translate(0, K.height / 2, 0); const imp = mergeGeometries([q1, q1.clone().rotateY(Math.PI / 2)]);
     const N = imp.attributes.normal; for (let v = 0; v < N.count; v++) N.setXYZ(v, 0, 1, 0);
     const fl = farLists[i], far = new THREE.InstancedMesh(imp, new THREE.MeshLambertMaterial({ map: rt.texture, alphaTest: 0.35, side: THREE.DoubleSide }), fl.length);
-    far.material.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;').replace('#include <alphatest_fragment>', `#include <alphatest_fragment>\n${LEAF(tone(K, i), 1.45, snow)}`).replace('#include <lights_fragment_end>', THIN(0.35)); }; far.material.customProgramCacheKey = () => `far-${tone(K, i)}-${snow}`; far.material.userData.own = [rt];
+    far.material.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;').replace('#include <alphatest_fragment>', `#include <alphatest_fragment>\n${LEAF(tone(K, i), GAIN[K.type][1], snow)}`).replace('#include <lights_fragment_end>', THIN(0.35)); }; far.material.customProgramCacheKey = () => `far-${tone(K, i)}-${snow}`; far.material.userData.own = [rt];
     fl.forEach(([m, c], q) => { far.setMatrixAt(q, m); far.setColorAt(q, c); }); far.frustumCulled = false; group.add(far);
     // Car paint reflects pictures of the near trees too: far cheaper, and no one can tell in a curved panel.
     const twin = new THREE.InstancedMesh(imp, far.material, list.length); list.forEach(([m, c], q) => { twin.setMatrixAt(q, m); twin.setColorAt(q, c); }); twin.frustumCulled = false; twin.visible = false; group.add(twin); mirror.show.push(twin);
@@ -354,19 +339,25 @@ function verge(track, group, quality, tint) {
   return list;
 }
 
+/** The lights of the city on the water: one picture all around from the middle of the bay, blurred the way small waves do. */
+function mirrorCity(renderer, scene, what, water) {
+  const rt = new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType }), cam = new THREE.CubeCamera(1, 4000, rt), S = new THREE.Scene(), home = what.parent; cam.position.set(40, 4, 330); S.background = new THREE.Color(0.012, 0.012, 0.02); S.add(what, cam); const tm = renderer.toneMapping; renderer.toneMapping = THREE.NoToneMapping; cam.update(renderer, S); renderer.toneMapping = tm; home.add(what);
+  const pm = new THREE.PMREMGenerator(renderer), env = pm.fromCubemap(rt.texture); pm.dispose(); rt.dispose(); water.material.envMap = env.texture; water.material.envMapIntensity = 1.35; water.material.userData.own.push(env);
+}
+
 export function buildWorld(renderer, scene, track, noise, quality) {
   const group = new THREE.Group(), look = lookOf(track), share = { low: 0.5, medium: 0.8, high: 1 }[quality] ?? 1; scene.add(group);
   let ribbon = buildRibbon(track, noise); const terrain = buildTerrain(track, noise), ground = new Ground(track);
   group.add(ribbon, terrain);
   barriers(track, group);
-  const out = structures(track, group, ground); let turn = null;
+  const out = structures(track, group, ground, { low: 0.45, medium: 0.8, high: 1 }[quality] ?? 1); let turn = null;
   out.mirror = { hide: [], show: [] };
-  if (track.def.sea) sea(track, group, noise, track.def.theme);
-  if (look.city) city(ground, group, share); if (look.turbines) turn = turbines(ground, group, look.turbines); if (look.fest) turn = festive(track, ground, group);
+  const water = track.def.sea ? sea(track, group, noise, track.def.theme) : null, bay = track.def.theme === 'marina' ? marina(track, ground, group, out) : null; if (bay) mirrorCity(renderer, scene, bay.mirror, water); if (track.def.theme === 'sepang') sepang(track, ground, group, out);
+  if (look.city) city(ground, group, share, !!track.def.night); if (look.turbines) turn = turbines(ground, group, look.turbines); if (look.fest) turn = festive(track, ground, group, (p) => out.bangs.push(p));
   if (look.rocks) rocks(ground, group, look.rocks, share); if (look.cactus) cacti(ground, group, look.cactus * share);
   const bush = forest(renderer, track, terrain, group, quality, out.mirror, ground, look); if (look.shrubs) shrubs(ground, group, Math.round(look.shrubs * share), bush, track.def.theme);
   const chunks = verge(track, group, quality, look.tufts); out.mirror.hide.push(...chunks);
-  out.update = (cam, t) => { for (const m of chunks) m.visible = m.userData.c.distanceToSquared(cam) < 150 * 150; turn?.(t); };
+  out.update = (cam, t) => { CROWD.uT.value = t % 3600; for (const m of chunks) m.visible = m.userData.c.distanceToSquared(cam) < 150 * 150; turn?.(t); bay?.move(t); };
   out.group = group; Object.defineProperty(out, 'ribbon', { get: () => ribbon });
   out.setWet = () => { group.remove(ribbon); ribbon.geometry.dispose(); ribbon.material.dispose(); ribbon = buildRibbon(track, noise); group.add(ribbon); };
   /** Make room for another map. Pictures that all maps share stay. */

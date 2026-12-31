@@ -88,7 +88,7 @@ test('damaged or foreign messages are refused', () => {
 
 test('names, cars and settings from other people are cleaned', () => {
   assert.equal(cleanName('  <img src=x onerror=alert(1)>  '), 'img src=x oner'); assert.equal(cleanName('\u0000 '), 'Driver'); assert.equal(cleanName('小明'), '小明'); assert.equal(shortName('小明 Lee'), '小明L');
-  assert.deepEqual(cleanSettings({ max: 99, laps: -3, weather: 'snow', level: 'pro', extra: 1 }), { max: 24, laps: 1, limit: 3, level: 'pro', weather: 'dry', time: 'midday', wear: 1, track: 'kestrel', warm: 0, races: 1, cny: 0 });
+  assert.deepEqual(cleanSettings({ max: 99, laps: -3, weather: 'snow', level: 'pro', extra: 1 }), { max: 24, by: 'laps', laps: 1, dist: 15, limit: 3, level: 'pro', weather: 'dry', time: 'midday', wear: 1, track: 'kestrel', warm: 0, races: 1, cny: 0 });
   const c = cleanCar({ a: -5, b: 'x', num: 1000, st: 2.4 }); assert.equal(c.a, 0); assert.equal(c.num, 99); assert.equal(c.st, 2); assert.ok(Number.isInteger(c.b));
 });
 
@@ -120,4 +120,9 @@ test('an angle of any size is brought back into one turn', () => {
 test('names and settings of the wrong kind do no harm', () => {
   const odd = { toString: 1, valueOf: 1 };
   assert.equal(cleanName(odd), 'Driver'); assert.equal(cleanName([1]), 'Driver'); assert.equal(cleanSettings({ laps: odd, max: [9] }).laps, 3); assert.ok(cleanCar({ num: odd, a: odd }).num >= 1);
+});
+
+test('the number of resets survives the way to another computer and back', () => {
+  const mk = () => new Race(track, { mode: 'race', laps: 2, net: true, goAt: 1, grid: grid(2, () => true).map((g) => ({ ...g })) }), a = mk(), b = mk(); for (const r of [a, b]) for (let i = 0; i < 240; i++) r.step(DT);
+  for (const n of [0, 1, 2]) { a.entries[0].remote = null; a.entries[0].resets = n; b.release(b.entries[0]); a.step(DT); applyCars(b, readCars(packCars(a, 1))); assert.equal(b.entries[0].resets, n); assert.equal(b.entries[0].invalid, false); }
 });

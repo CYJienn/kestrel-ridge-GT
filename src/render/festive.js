@@ -33,7 +33,7 @@ function lanterns(T, ground, group, gate) {
     const i = Math.floor(s / T.ds) % T.n, side = k % 2 ? 1 : -1, d = side * ((side > 0 ? T.barL[i] : T.barR[i]) + 1.9), v = point(s, d, 0); if (ground.taken.some(([x, z, r]) => (x - v.x) ** 2 + (z - v.z) ** 2 < r * r)) continue;
     post(v, 4.9); for (const e of [-0.62, 0.62]) { hang(point(s + e, d, 4.05)); } const a = point(s - 0.75, d, 4.75), b = point(s + 0.75, d, 4.75); wire.push(a.x, a.y, a.z, b.x, b.y, b.z);
   }
-  const m = std({ vertexColors: true, roughness: 0.55, emissive: 0xff2a12, emissiveIntensity: 0.32 }); m.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= vColor.r * (1. - smoothstep(.02, .2, vColor.g)) * 2.;'); }; m.customProgramCacheKey = () => 'lantern'; // only the red paper glows
+  const m = std({ vertexColors: true, roughness: 0.55, emissive: 0xff2a12, emissiveIntensity: T.def.night ? 0.95 : 0.32 }); m.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= vColor.r * (1. - smoothstep(.02, .2, vColor.g)) * 2.;'); }; m.customProgramCacheKey = () => 'lantern'; // only the red paper glows
   const inst = (g, mat, list) => { const q = new THREE.InstancedMesh(g, mat, list.length); list.forEach((x, i) => q.setMatrixAt(i, x)); q.frustumCulled = false; group.add(shade(q)); return q; };
   inst(lanternShape(), m, at); inst(new THREE.CylinderGeometry(0.05, 0.07, 1, 8).translate(0, 0.5, 0), std({ color: DARK, roughness: 0.5 }), posts);
   const w = new THREE.BufferGeometry(); w.setAttribute('position', new THREE.Float32BufferAttribute(wire, 3)); const lines = new THREE.LineSegments(w, new THREE.LineBasicMaterial({ color: 0x3a0a0a })); lines.frustumCulled = false; group.add(lines);
@@ -66,7 +66,7 @@ function dragon(T, group) {
   const body = shade(new THREE.InstancedMesh(scale, std({ vertexColors: true, roughness: 0.4, metalness: 0.25 }), N)), c = new THREE.Color(); body.frustumCulled = false; for (let k = 0; k < N; k++) body.setColorAt(k, c.set(k % 6 < 4 ? RED : GOLD)); g.add(body);
   const parts = [paint(new THREE.SphereGeometry(1.15, 20, 16).scale(1, 0.88, 1.12), RED), paint(new THREE.SphereGeometry(0.72, 18, 12).scale(1.08, 0.62, 1.15).translate(0, -0.12, 1.25), GOLD), paint(new THREE.SphereGeometry(0.62, 16, 10).scale(1, 0.36, 1.15).translate(0, -0.72, 0.95), GOLD), paint(new THREE.BoxGeometry(0.85, 0.14, 0.9).translate(0, -0.52, 1.25), 0xf6f1e4)];
   for (const s of [-1, 1]) parts.push(paint(new THREE.SphereGeometry(0.33, 16, 12).translate(s * 0.55, 0.5, 0.78), 0xffffff), paint(new THREE.SphereGeometry(0.17, 12, 10).translate(s * 0.62, 0.53, 1.04), 0x0c0c0e), paint(new THREE.ConeGeometry(0.17, 1.7, 8).rotateX(-0.95).rotateY(s * 0.25).translate(s * 0.5, 1.35, -0.7), GOLD), paint(new THREE.ConeGeometry(0.5, 1.2, 6).rotateX(-1.4).rotateY(-s * 0.6).translate(s * 0.95, 0.1, -0.75), JADE), paint(new THREE.TorusGeometry(0.85, 0.045, 6, 18, 2.2).rotateY(s * 1.2).translate(s * 0.8, -0.3, 1.5), GOLD), paint(new THREE.SphereGeometry(0.13, 10, 8).translate(s * 0.27, 0.17, 1.95), DARK));
-  const head = shade(new THREE.Mesh(mergeGeometries(parts), std({ vertexColors: true, roughness: 0.4, metalness: 0.15 }))), pearl = shade(new THREE.Mesh(new THREE.SphereGeometry(0.55, 20, 16), std({ color: 0xfff3c4, emissive: 0xffb52e, emissiveIntensity: 0.9, roughness: 0.2 }))); g.add(head, pearl); group.add(stick(g, T, (P.laneFrom + P.laneTo) / 2 + 20, -(P.offset + 12.2))); g.position.y += 11; g.scale.setScalar(BIG);
+  const head = shade(new THREE.Mesh(mergeGeometries(parts), std({ vertexColors: true, roughness: 0.4, metalness: 0.15 }))), pearl = shade(new THREE.Mesh(new THREE.SphereGeometry(0.55, 20, 16), std({ color: 0xfff3c4, emissive: 0xffb52e, emissiveIntensity: 0.9, roughness: 0.2 }))); g.add(head, pearl); group.add(stick(g, T, (P.laneFrom + P.laneTo) / 2 + 20, -(P.offset + (T.def.venue?.decks > 1 ? 19 : 12.2)))); g.position.y += T.def.venue?.decks > 1 ? 14.6 : 11; g.scale.setScalar(BIG);
   const at = (u, t, v) => v.set(0.35 + 0.55 * Math.sin(u * 0.09 - t * 0.9), 1.25 + 0.95 * Math.sin(u * 0.15 - t * 2.1) + 0.45 * Math.sin(u * 0.06 + t), -u * 0.5), o = new THREE.Object3D(), a = new THREE.Vector3(), b = new THREE.Vector3();
   return (t) => {
     const go = 46 * Math.sin(t * 0.07), way = Math.cos(t * 0.07) >= 0 ? 1 : -1; body.position.z = go;
@@ -75,22 +75,29 @@ function dragon(T, group) {
   };
 }
 
-/** Fireworks above the first corner. All of it happens on the graphics card. */
-function fireworks(T, group) {
-  const B = 9, N = 110, R = rng(2027), dir = [], id = [], p = T.worldAt(T.def.straight[1], 0), g = new THREE.BufferGeometry(); for (let b = 0; b < B; b++) for (let k = 0; k < N; k++) { const y = 1 - 2 * ((k + 0.5) / N), r = Math.sqrt(1 - y * y), a = k * 2.39996; dir.push(Math.cos(a) * r, y, Math.sin(a) * r); id.push(b, R(), k < 14 ? 1 : 0); }
-  g.setAttribute('position', new THREE.Float32BufferAttribute(dir, 3)); g.setAttribute('aId', new THREE.Float32BufferAttribute(id, 3)); const u = { uT: { value: 0 }, uAt: { value: new THREE.Vector3(p.x, p.y, p.z) }, uAx: { value: new THREE.Vector2(Math.cos(p.yaw), -Math.sin(p.yaw)) } };
-  const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: u, vertexShader: `attribute vec3 aId; uniform float uT; uniform vec3 uAt; uniform vec2 uAx; varying vec4 vC; float h(float n){ return fract(sin(n * 91.345) * 47453.5453); }
-      void main(){ float per = 5.6, c = uT / per + aId.x / ${B}., n = floor(c) * ${B}. + aId.x, t = fract(c) * per; vec3 o = uAt + vec3(uAx.x, 0., uAx.y) * (h(n) - .5) * 330.; o.y += 80. + 75. * h(n + 3.7); float rise = clamp(t / 1.1, 0., 1.), e = max(0., t - 1.1), R = 26. + 20. * h(n + 9.1);
-        vec3 w = o; w.y = mix(uAt.y + 4., o.y, 1. - (1. - rise) * (1. - rise)); if (e > 0.) { w += position * R * (1. - exp(-2.6 * e)) * (.82 + .3 * aId.y); w.y -= 4.2 * e * e; } else w.y -= aId.y * 5.;
-        float k = h(n + 5.3); vec3 col = k < .4 ? vec3(1., .12, .06) : k < .72 ? vec3(1., .62, .12) : k < .86 ? vec3(1., .3, .55) : vec3(.35, 1., .5); float fade = e > 0. ? smoothstep(3.1, .7, e) * (.55 + .45 * sin(uT * 31. + aId.y * 60.) * step(1.2, e)) : aId.z * .8; vC = vec4(mix(col * col, vec3(1., .85, .5), e > 0. ? exp(-e * 7.) : .7) * (1.25 + 5. * exp(-e * 7.)), fade);
-        vec4 q = viewMatrix * vec4(w, 1.); gl_Position = projectionMatrix * q; gl_PointSize = clamp(2100. / -q.z, 2.5, 14.); }`,
+/** Fireworks above the first corner, or wherever the map wants them. The sparks fly on the graphics card; `bang` is told where each shell opens, for its sound. */
+function fireworks(T, group, bang) {
+  const B = 9, N = 130, TAIL = 6, PER = 5.6, UP = 1.1, R = rng(2027), dir = [], id = [], tail = [], at = T.def.fireworks ?? null, spotOf = (b) => at?.[b % at.length], p = T.worldAt(T.def.straight[1], 0), g = new THREE.BufferGeometry(); for (let b = 0; b < B; b++) for (let k = 0; k < N; k++) { const y = 1 - 2 * ((k + 0.5) / N), r = Math.sqrt(1 - y * y), a = k * 2.39996, v = R(); for (let q = 0; q < TAIL; q++) { dir.push(Math.cos(a) * r, y, Math.sin(a) * r); id.push(b, v, k < 14 ? 1 : 0); tail.push(q / TAIL); } }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(dir, 3)); g.setAttribute('aId', new THREE.Float32BufferAttribute(id, 3)); g.setAttribute('aTail', new THREE.Float32BufferAttribute(tail, 1)); const shells = Array.from({ length: B }, () => new THREE.Vector4(0, -999, 0, 30)), more = Array.from({ length: B }, () => new THREE.Vector3(-1, 0, 0)), u = { uO: { value: shells }, uC: { value: more } };
+  const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: u, vertexShader: `attribute vec3 aId; attribute float aTail; uniform vec4 uO[${B}]; uniform vec3 uC[${B}]; varying vec4 vC;
+      void main(){ int b = int(aId.x + .5); vec4 o = uO[b]; vec3 q0 = uC[b]; float t = q0.x, k = q0.y, rise = clamp(t / ${UP.toFixed(1)}, 0., 1.), late = max(0., t - ${UP.toFixed(1)}), willow = step(.86, k), e = max(0., late - aTail * (.16 + .22 * willow + .06 * late));
+        vec3 w = o.xyz; w.y = mix(q0.z, o.y, 1. - (1. - rise) * (1. - rise)); if (e > 0.) { w += position * o.w * (1. - exp(-2.6 * e)) * (.82 + .3 * aId.y); w.y -= (3.2 + 2.6 * willow) * e * e; } else w.y -= aId.y * 5. + aTail * 6.;
+        vec3 col = k < .4 ? vec3(1., .12, .06) : k < .72 ? vec3(1., .62, .12) : k < .86 ? vec3(1., .3, .55) : vec3(.35, 1., .5); float fade = e > 0. ? smoothstep(3.1, .7, e) * (.55 + .45 * sin(t * 31. + aId.y * 60.) * step(1.2, e)) : aId.z * .8; if (t < 0.) fade = 0.; vC = vec4(mix(col * col, vec3(1., .85, .5), e > 0. ? exp(-e * 6.) : .7) * (1.6 + 5. * exp(-e * 6.)), fade * (1. - .85 * aTail) * (late > 0. && e <= 0. ? 0. : 1.));
+        vec4 q = viewMatrix * vec4(w, 1.); gl_Position = projectionMatrix * q; gl_PointSize = clamp(1150. / -q.z, 1.6, 7.) * (1. - .45 * aTail); }`,
     fragmentShader: 'varying vec4 vC; void main(){ float d = length(gl_PointCoord - .5), a = smoothstep(.5, .06, d) * vC.a; if (a < .01) discard; gl_FragColor = vec4(vC.rgb, a); }' });
-  const q = new THREE.Points(g, m); q.frustumCulled = false; q.renderOrder = 6; group.add(q); return (t) => { u.uT.value = t; };
+  const q = new THREE.Points(g, m), runs = new Array(B).fill(-1), open = new Array(B).fill(true); q.frustumCulled = false; q.renderOrder = 6; group.add(q);
+  return (t) => {
+    for (let b = 0; b < B; b++) {
+      const c = t / PER + b / B, n = Math.floor(c), age = (c - n) * PER;
+      if (n !== runs[b]) { runs[b] = n; open[b] = age > UP + 0.2; const q = spotOf(b), a = (R() - 0.5) * (q ? q[3] : 330), base = q ? { x: q[0] + Math.cos(q[2]) * a, z: q[1] + Math.sin(q[2]) * a } : { x: p.x + Math.cos(p.yaw) * a, z: p.z - Math.sin(p.yaw) * a }; shells[b].set(base.x, p.y + (q ? 125 : 80) + 75 * R(), base.z, 26 + 20 * R()); more[b].y = R(); more[b].z = p.y + 4; }
+      more[b].x = age; if (!open[b] && age > UP) { open[b] = true; bang?.(new THREE.Vector3(shells[b].x, shells[b].y, shells[b].z)); }
+    }
+  };
 }
 
 /** Everything together. Returns the function that moves what moves. */
-export function festive(T, ground, group) {
-  const gate = T.def.pit.to + 66; archway(T, ground, group, gate); lanterns(T, ground, group, gate); const dance = dragon(T, group), burst = fireworks(T, group);
+export function festive(T, ground, group, bang) {
+  const gate = T.def.gate ?? T.def.pit.to + 66; archway(T, ground, group, gate); lanterns(T, ground, group, gate); const dance = dragon(T, group), burst = fireworks(T, group, bang);
   // The sign for luck on the tower, and one more on each side of the pit building.
   const P = T.def.pit, tex = canvas(256, 256, (g) => { g.translate(128, 128); g.rotate(Math.PI / 4); g.fillStyle = '#c4161c'; g.fillRect(-88, -88, 176, 176); g.strokeStyle = '#f2c14a'; g.lineWidth = 8; g.strokeRect(-76, -76, 152, 152); g.rotate(-Math.PI / 4); g.fillStyle = '#ffd566'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `900 118px ${HAN}`; g.fillText('\u798f', 0, 8); }), mat = std({ map: tex, transparent: true, alphaTest: 0.5, roughness: 0.5, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.1 }); mat.userData.own = [tex];
   for (const [s, up, size] of [[8, 13.5, 8], [P.laneFrom + 75, 7.4, 4.4], [P.laneTo - 60, 7.4, 4.4]]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat); stick(m, T, s, s === 8 ? -(P.offset + 12.2 + 2.4) : -(P.offset + 10.8), Math.PI / 2); m.position.y += up; group.add(m); }

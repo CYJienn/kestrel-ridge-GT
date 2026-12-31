@@ -52,32 +52,19 @@ export function noiseTexture(size = 512) {
   return t;
 }
 
-export const leafTexture = once((kind) => canvas(256, 256, (g, w) => {
-  const R = rng(5), fall = kind === 'autumn', pink = kind === 'blossom';
-  for (let i = 0; i < 420; i++) {
-    const a = R() * 6.28, r = Math.sqrt(R()) * w * 0.44, x = w / 2 + Math.cos(a) * r, y = w / 2 + Math.sin(a) * r;
-    const l = 20 + R() * 24 + (1 - y / w) * 9;
-    g.fillStyle = pink ? (R() < 0.16 ? `hsl(${88 + R() * 20} 40% ${l}%)` : `hsl(${336 + R() * 18} ${58 + R() * 30}% ${l + 36}%)`) : fall ? `hsl(${12 + R() ** 1.4 * 42} ${62 + R() * 26}% ${l + 8}%)` : `hsl(${78 + R() * 32} ${34 + R() * 20}% ${l}%)`;
-    g.save(); g.translate(x, y); g.rotate(R() * 6.28); g.beginPath(); g.ellipse(0, 0, 5 + R() * 7, 2.5 + R() * 3.4, 0, 0, 6.28); g.fill(); g.restore();
-  }
-}));
+/** Pictures of twigs, needles, a palm leaf and the fans, modelled and rendered in Blender (tools/blender). They have to be here before a map is built. */
+const PICTURES = ['leaf', 'autumn', 'blossom', 'needle', 'palm', 'fans'], pictures = {};
+export async function loadPictures() {
+  const L = new THREE.TextureLoader(); await Promise.all(PICTURES.map(async (k) => { const t = await L.loadAsync(`${import.meta.env?.BASE_URL ?? '/'}scenery/${k}.webp`); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; pictures[k] = t; }));
+}
+export const leafTexture = (kind) => pictures[kind || 'leaf'];
 /** One palm leaf, from the stem at the left to the tip at the right. */
-export const palmTexture = once(() => canvas(512, 128, (g, w, h) => {
-  const R = rng(21); g.strokeStyle = '#8b8a4a'; g.lineWidth = 5; g.beginPath(); g.moveTo(0, h / 2); g.lineTo(w - 8, h / 2); g.stroke();
-  for (let i = 0; i < 230; i++) { const x = 18 + (i / 230) * (w - 34), side = i % 2 ? 1 : -1, t = x / w, len = (0.5 - 0.02) * h * Math.min(1, 0.35 + t * 3.2) * (1.05 - t * 0.75) * (0.82 + R() * 0.24); g.strokeStyle = `hsl(${76 + R() * 30} ${38 + R() * 20}% ${22 + R() * 20}%)`; g.lineWidth = 3 + R() * 1.6; g.beginPath(); g.moveTo(x, h / 2); g.quadraticCurveTo(x + len * 0.3, h / 2 + side * len * 0.6, x + len * 0.62, h / 2 + side * len); g.stroke(); }
-}));
+export const palmTexture = () => pictures.palm;
+export const needleTexture = () => pictures.needle;
+/** 16 people next to each other: sitting in the lower half, on their feet in the upper half. */
+export const fansTexture = () => pictures.fans;
 /** A name on a strip of cloth, for the start gantry. */
-export const nameTexture = (text) => canvas(1024, 128, (g, w, h) => { g.fillStyle = '#e8e4d8'; g.fillRect(0, 0, w, h); g.fillStyle = '#1c2b39'; g.textAlign = 'center'; g.textBaseline = 'middle'; let s = 104; do { g.font = `italic 800 ${s}px "Barlow Condensed", "Arial Narrow", Arial`; s -= 3; } while (g.measureText(text).width > w * 0.92); g.fillText(text, w / 2, h / 2 + 5); g.fillStyle = '#ff6a13'; g.fillRect(0, h - 9, w, 9); });
-export const needleTexture = once(() => canvas(256, 256, (g, w) => {
-  const R = rng(9);
-  g.strokeStyle = '#3a2f22'; g.lineWidth = 4; g.beginPath(); g.moveTo(w / 2, w); g.lineTo(w / 2, 12); g.stroke();
-  for (let i = 0; i < 3000; i++) {
-    const y = R() * w, side = R() < 0.5 ? -1 : 1, len = (0.16 + 0.84 * (y / w)) * w * 0.46 * (0.35 + 0.65 * R());
-    g.strokeStyle = `hsl(${98 + R() * 36} ${28 + R() * 18}% ${14 + R() * 19}%)`; g.lineWidth = 1.5 + R() * 1.4;
-    const x0 = w / 2 + side * R() * len * 0.7; g.beginPath(); g.moveTo(x0, y); g.lineTo(x0 + side * len * 0.36, y - 6 - R() * 16); g.stroke();
-  }
-}));
-
+export const nameTexture = (text, { bg = '#e8e4d8', ink = '#1c2b39', flag = null } = {}) => canvas(1024, 128, (g, w, h) => { g.fillStyle = bg; g.fillRect(0, 0, w, h); g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle'; let s = 104; do { g.font = `italic 800 ${s}px "Barlow Condensed", "Arial Narrow", Arial`; s -= 3; } while (g.measureText(text).width > w * (flag ? 0.6 : 0.92)); g.fillText(text, w / 2, h / 2 + 5); if (flag) { const q = flag.image, k = 100 / q.height; for (const x of [16, w - 16 - q.width * k]) g.drawImage(q, x, 14, q.width * k, 100); return; } g.fillStyle = '#ff6a13'; g.fillRect(0, h - 9, w, 9); });
 export const SPONSORS = [
   ['HALCYON', '#0d1b2a', '#f2e9d8'], ['NORTHLINE', '#f4f4ef', '#b3261e'], ['PALISADE BRAKES', '#c8102e', '#ffffff'], ['ORBIT TELEMETRY', '#101418', '#53d3c7'],
   ['FERNWAY', '#1f5c3a', '#f3f0dc'], ['KESTREL RIDGE', '#e8e4d8', '#1c2b39'], ['MERIDIAN OIL', '#f0b323', '#161616'], ['TALLOW & PIKE', '#2a2d63', '#f6d9a8'],
@@ -101,16 +88,10 @@ export const boardTexture = once(() => canvas(2048, 256, (g, w, h) => {
     g.fillText(t, x + 256, y + 68); g.fillRect(x + 24, y + 112, 464, 4);
   });
 }));
-export const crowdTexture = once(() => canvas(1024, 64, (g, w, h) => {
-  const R = rng(77), cols = ['#b33a3a', '#e8e6df', '#2d4d7c', '#26282c', '#d8b04a', '#577a5b', '#8e4f77', '#c9c3b8', '#3b6a87', '#dd7a3c'];
-  for (let x = 0; x < w; x += 15) {
-    if (R() < 0.16) continue;
-    const y = 16 + R() * 9, c = cols[(R() * cols.length) | 0];
-    g.fillStyle = c; g.beginPath(); g.roundRect(x, y + 10, 13, 44, 5); g.fill();
-    g.fillStyle = `hsl(${18 + R() * 14} ${30 + R() * 22}% ${26 + R() * 44}%)`; g.beginPath(); g.arc(x + 6.5, y + 5, 5.4, 0, 6.3); g.fill();
-    g.fillStyle = R() < 0.4 ? cols[(R() * cols.length) | 0] : '#2c221b'; g.beginPath(); g.arc(x + 6.5, y + 3.4, 5.4, Math.PI, 0); g.fill();
-  }
-}));
+/** One seat of a grandstand, white, for coloring: the lower part of the picture is what one sits on, the upper part its back. */
+export const seatTexture = once(() => canvas(64, 128, (g) => {
+  const part = (y, h) => { const c = g.createLinearGradient(0, y, 0, y + h); c.addColorStop(0, '#fff'); c.addColorStop(0.75, '#dcdcdc'); c.addColorStop(1, '#8d8d8d'); g.fillStyle = c; g.beginPath(); g.roundRect(5, y, 54, h, 9); g.fill(); g.fillStyle = '#0002'; g.fillRect(12, y + h * 0.3, 40, 3); }; part(4, 62); part(78, 46);
+}, { repeat: true }));
 export const fenceTexture = once(() => canvas(128, 128, (g, w) => {
   g.strokeStyle = 'rgba(150,156,160,.95)'; g.lineWidth = 2.2;
   for (let i = -w; i < w * 2; i += 16) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + w, w); g.moveTo(i + w, 0); g.lineTo(i, w); g.stroke(); }
@@ -124,17 +105,8 @@ export const tireWallTexture = once(() => canvas(256, 128, (g, w, h) => {
   }
   g.fillStyle = '#d9d7d0'; g.fillRect(0, 34, w, 26); g.fillStyle = '#b8292f'; g.fillRect(0, 34, 128, 26);
 }, { repeat: true }));
-export const garageTexture = () => canvas(512, 256, (g, w, h) => {
-  g.fillStyle = '#c9ccce'; g.fillRect(0, 0, w, h);
-  g.fillStyle = '#16222c'; g.fillRect(0, 18, w, 74); g.strokeStyle = '#8b959c'; g.lineWidth = 3;
-  for (let x = 0; x <= w; x += 32) { g.beginPath(); g.moveTo(x, 18); g.lineTo(x, 92); g.stroke(); }
-  const s = g.createLinearGradient(0, 18, 0, 92); s.addColorStop(0, '#9fc0d466'); s.addColorStop(1, '#9fc0d411'); g.fillStyle = s; g.fillRect(0, 18, w, 74);
-  for (let i = 0; i < 2; i++) {
-    const x = i * 256 + 18, gr = g.createLinearGradient(0, 120, 0, h); gr.addColorStop(0, '#e9e4d4'); gr.addColorStop(0.35, '#6d6a62'); gr.addColorStop(1, '#2c2d30');
-    g.fillStyle = gr; g.fillRect(x, 124, 220, 132); g.fillStyle = '#1b1d20'; g.fillRect(x + 14, 176, 40, 64); g.fillRect(x + 160, 186, 46, 54);
-    g.fillStyle = ['#b3261e', '#23527c'][i]; g.fillRect(x, 104, 220, 18); g.fillStyle = '#fff'; g.font = '700 15px Arial'; g.fillText(`GARAGE ${i + 1}`, x + 8, 118);
-  }
-}, { repeat: true });
+/** The signs above 24 garages. */
+export const garageSigns = once(() => canvas(4096, 64, (g, w, h) => { const c = ['#b3261e', '#23527c', '#e4e2da', '#2f6b4f', '#d59b2d', '#26292d']; for (let i = 0; i < 24; i++) { const x = (i * w) / 24, pale = i % 6 === 2 || i % 6 === 4; g.fillStyle = c[i % 6]; g.fillRect(x, 0, w / 24, h); g.fillStyle = '#15181b'; g.fillRect(x, 0, 3, h); g.fillStyle = pale ? '#15181b' : '#fff'; g.font = 'italic 800 50px "Barlow Condensed", "Arial Narrow", Arial'; g.textBaseline = 'middle'; g.fillText(String(i + 1), x + 14, h / 2 + 4); g.font = 'italic 700 34px "Barlow Condensed", "Arial Narrow", Arial'; g.fillText(['HALCYON', 'NORTHLINE', 'FERNWAY', 'MERIDIAN', 'TALLOW', 'ORBIT'][(i >> 1) % 6], x + 62, h / 2 + 4); } }, { repeat: true }));
 export const softSprite = () => canvas(64, 64, (g) => {
   const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.45, 'rgba(255,255,255,.42)'); r.addColorStop(1, 'rgba(255,255,255,0)');
   g.fillStyle = r; g.fillRect(0, 0, 64, 64);

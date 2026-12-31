@@ -11,7 +11,7 @@ test('each weather keeps its own best lap', () => {
 });
 
 test('each map keeps its own best laps', () => {
-  const b = box(JSON.stringify({ dry: lap(95, 'dry') })); saveBest(lap(60, 'dry'), 'starling', b); assert.equal(loadBest('dry', 'starling', b).t, 60); assert.equal(loadBest('dry', 'kestrel', b).t, 95, 'laps from before there were other maps'); assert.equal(loadBest('dry', 'mesa', b), null);
+  const b = box(JSON.stringify({ dry: lap(95, 'dry') })); saveBest(lap(60, 'dry'), 'cinder', b); assert.equal(loadBest('dry', 'cinder', b).t, 60); assert.equal(loadBest('dry', 'kestrel', b).t, 95, 'laps from before there were other maps'); assert.equal(loadBest('dry', 'mesa', b), null);
 });
 
 test('a best lap saved by an older version is kept', () => {
