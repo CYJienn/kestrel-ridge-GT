@@ -22,7 +22,7 @@ npx cf auth login
 npm run deploy
 ```
 
-The first command opens your browser to sign in to Cloudflare. The second prints the address, `https://kestrel-ridge-gt.<your-subdomain>.workers.dev`. Invite links use that address. To change the first part, edit `name` in `cloudflare.config.ts`. Deploying again can interrupt a race that is on.
+The first command opens your browser to sign in to Cloudflare. The second prints the address of your copy. Invite links use that address. To change its first part, edit `name` in `cloudflare.config.ts`. Everyone who has the address can use up your free limit, so do not put it in a public repository. Deploying again can interrupt a race that is on.
 
 ## Race with friends
 
