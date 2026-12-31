@@ -89,7 +89,7 @@ function fireworks(T, group, bang) {
   return (t) => {
     for (let b = 0; b < B; b++) {
       const c = t / PER + b / B, n = Math.floor(c), age = (c - n) * PER;
-      if (n !== runs[b]) { runs[b] = n; open[b] = age > UP + 0.2; const q = spotOf(b), a = (R() - 0.5) * (q ? q[3] : 330), base = q ? { x: q[0] + Math.cos(q[2]) * a, z: q[1] + Math.sin(q[2]) * a } : { x: p.x + Math.cos(p.yaw) * a, z: p.z - Math.sin(p.yaw) * a }; shells[b].set(base.x, p.y + 80 + 75 * R(), base.z, 26 + 20 * R()); more[b].y = R(); more[b].z = p.y + 4; }
+      if (n !== runs[b]) { runs[b] = n; open[b] = age > UP + 0.2; const q = spotOf(b), a = (R() - 0.5) * (q ? q[3] : 330), base = q ? { x: q[0] + Math.cos(q[2]) * a, z: q[1] + Math.sin(q[2]) * a } : { x: p.x + Math.cos(p.yaw) * a, z: p.z - Math.sin(p.yaw) * a }; shells[b].set(base.x, p.y + (q ? 125 : 80) + 75 * R(), base.z, 26 + 20 * R()); more[b].y = R(); more[b].z = p.y + 4; }
       more[b].x = age; if (!open[b] && age > UP) { open[b] = true; bang?.(new THREE.Vector3(shells[b].x, shells[b].y, shells[b].z)); }
     }
   };
