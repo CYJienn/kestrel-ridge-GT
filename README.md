@@ -28,10 +28,10 @@ The first command opens your browser to sign in to Cloudflare. The second prints
 
 ## Race with friends
 
-1. **Create a room.** Choose a map, a single race or a [championship](#championship), up to 3 practice laps before qualifying, the number of places (2 to 24), the length of the race, how long the others have after the winner (3 to 10 minutes), the weather and the light. Click − and +, or type a number. The race length is a number of laps, or a distance in kilometers (15 to start with). A distance is divided by the length of the map and rounded up to whole laps: 15 km are 4 laps of Marina Bay.
+1. **Create a room.** Choose a map, a single race or a [championship](#championship), the minutes of practice before qualifying (3 to start with, 0 to 30), the number of places (2 to 24), the length of the race, how long the others have after the winner (3 to 10 minutes), the weather and the light. Click − and +, or type a number. The race length is a number of laps, or a distance in kilometers (15 to start with). A distance is divided by the length of the map and rounded up to whole laps: 15 km are 4 laps of Marina Bay.
 2. **Invite.** Copy the link and send it. Friends open it, enter a name, and are in. A six-character room code works too.
 3. **Get ready.** Everyone can paint their car: colors, pattern, finish, wheels and number. All cars drive the same. The host adds bots, which take up places like players do. Bots are numbered: `[Bot 1]` in the menus, `BO1` in the race. Each one has its own level: rookie, amateur, pro or elite. While you wait, **Practice while you wait** gives you the track to yourself, ready or not. The Ready button comes along on the screen.
-4. **Practice laps**, if the host set any: everyone drives 1 to 3 laps to get to know the map. They count for nothing. Bots do not take part.
+4. **Practice.** Everyone drives as many laps as they like to get to know the map. A timer at the top shows how long it goes on, and then qualifying starts by itself, so nobody can hold up the others. If you are all ready sooner, one player asks with Y or the button at the top, and once more than half have voted yes, qualifying starts. Laps count for nothing, there are no penalties, and bots do not take part. With 0 minutes there is no practice.
 5. **Qualifying.** Everyone, bots included, drives one flying lap. The field comes round the last corner in a line, the first player in front, and after a short countdown each driver takes over their own car. The clock starts at the line and stops there one lap later. Every car crosses the line equally fast, so the place in the line does not matter. The others are see-through ghosts, so nobody can knock you off. The same [penalties](#penalties) as in the race are added to the lap. The times set the grid.
 6. **Grid.** The result is shown for about 13 seconds. The host can skip the wait. So can the players, if more than half of them vote for it.
 7. **Race.** Once the winner is home, a countdown starts. Cars that are not home when it ends are out (DNF).
@@ -55,6 +55,7 @@ They are the same in qualifying and in the race. Practice has none.
 
 - **Track limits** (all four wheels off the road): warning 1, warning 2, warning 3, then a 3 second penalty. Then it starts again with warning 1.
 - **Reset** (back to the track): warning 1, warning 2, then a 2 second penalty. Then it starts again with warning 1.
+- Everyone sees them: in qualifying and in the race, the order at the top left shows the total seconds next to each driver who has any.
 - **Pit lane speeding**: 5 seconds each time.
 
 ### Championship

@@ -2,9 +2,9 @@
 import { DEFAULT_CAR } from '../liveries.js';
 import { CIRCUITS, circuitById } from '../sim/circuit.js';
 
-export const VERSION = 5;
+export const VERSION = 6;
 export const MAX_CARS = 24, MIN_CARS = 2, MAX_LAPS = 30, MIN_KM = 3, MAX_KM = 100, NAME_LEN = 14;
-export const MAX_WARM = 3, MAX_RACES = 30; // practice laps before qualifying, and maps in a championship
+export const MAX_WARMUP = 30, MAX_RACES = 30; // minutes of practice before qualifying, and maps in a championship
 export const MIN_LIMIT = 3, MAX_LIMIT = 10; // minutes that the others have after the winner is home
 export const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', CODE_LEN = 6; // no 0/O or 1/I/L to mix up
 
@@ -14,8 +14,8 @@ export const CHOICES = {
 /** Championship points for the first ten, and one more for the fastest lap. */
 export const POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1], FASTEST_POINT = 1;
 
-/** `level` is what a new bot starts with. Each bot can then get its own. `warm` are the practice laps before qualifying, `races` the maps in a championship, 1 being a single race, `cny` 1 for Chinese New Year decorations where a map has them, `fans` 0 when the host keeps the fans quiet for everyone. `by` says whether a race has `laps` or runs over `dist` kilometers. */
-export const ROOM_DEFAULTS = { max: 8, by: 'laps', laps: 3, dist: 15, limit: MIN_LIMIT, level: 'amateur', weather: 'dry', time: 'midday', wear: 1, track: 'kestrel', warm: 0, races: 1, cny: 0, fans: 1 };
+/** `level` is what a new bot starts with. Each bot can then get its own. `warmup` are the minutes of practice before qualifying, 0 for none, `races` the maps in a championship, 1 being a single race, `cny` 1 for Chinese New Year decorations where a map has them, `fans` 0 when the host keeps the fans quiet for everyone. `by` says whether a race has `laps` or runs over `dist` kilometers. */
+export const ROOM_DEFAULTS = { max: 8, by: 'laps', laps: 3, dist: 15, limit: MIN_LIMIT, level: 'amateur', weather: 'dry', time: 'midday', wear: 1, track: 'kestrel', warmup: 3, races: 1, cny: 0, fans: 1 };
 
 /** Socket close codes after which trying again is pointless. */
 export const CLOSED = { 4001: 'You opened this room in another tab.', 4003: 'This room is full.', 4004: 'This room does not exist, or it has closed.', 4005: 'The host removed you from this room.', 4006: 'The game was updated. Reload the page to join.', 4008: 'You left the room.' };
@@ -25,7 +25,7 @@ const int = (v, lo, hi, or) => ((typeof v === 'number' || typeof v === 'string')
 export function cleanSettings(raw, base = ROOM_DEFAULTS) {
   const r = raw && typeof raw === 'object' ? raw : {}, out = { ...base };
   out.max = int(r.max, MIN_CARS, MAX_CARS, base.max); out.laps = int(r.laps, 1, MAX_LAPS, base.laps); out.dist = int(r.dist, MIN_KM, MAX_KM, base.dist); out.limit = int(r.limit, MIN_LIMIT, MAX_LIMIT, base.limit);
-  out.warm = int(r.warm, 0, MAX_WARM, base.warm); out.races = int(r.races, 1, MAX_RACES, base.races); out.cny = int(r.cny, 0, 1, base.cny); out.fans = int(r.fans, 0, 1, base.fans ?? 1);
+  out.warmup = int(r.warmup, 0, MAX_WARMUP, base.warmup); out.races = int(r.races, 1, MAX_RACES, base.races); out.cny = int(r.cny, 0, 1, base.cny); out.fans = int(r.fans, 0, 1, base.fans ?? 1);
   for (const k in CHOICES) if (CHOICES[k].includes(r[k])) out[k] = r[k];
   return out;
 }

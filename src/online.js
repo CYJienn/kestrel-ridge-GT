@@ -37,8 +37,8 @@ export class Online {
   get seat() { return this.room?.seats.find((s) => s.id === this.id); }
   send(m) { return this.conn.send(m); }
   leave() { this.conn.close(); }
-  /** Seconds the cars still on the road have left, once the winner is home. */
-  get left() { return this.session?.endAt ? Math.max(0, (this.session.endAt - this.conn.now()) / 1000) : null; }
+  /** Seconds until practice is over, or that the cars still on the road have left once the winner is home. */
+  get left() { const S = this.session; return S?.endAt ? Math.min(S.kind === 'warm' ? S.settings.warmup * 60 : Infinity, Math.max(0, (S.endAt - this.conn.now()) / 1000)) : null; }
   /** Seconds since the session's zero, which every browser in the room shares. */
   clock() { const S = this.session; return ((S.paused ?? this.conn.now()) - S.base) / 1000; }
   /** What everybody looks at between two races, or null. */
@@ -68,7 +68,7 @@ export class Online {
       case 'results': this.last = m.results; this.#end(); this.game.sessionEnded(m.results); break;
       case 'note': this.game.say(m.text); break;
       case 'votes': if (m.n === this.session?.n) this.game.votes(m); break;
-      case 'base': if (m.n === this.session?.n) { const { base, endAt, paused, ask } = m; Object.assign(this.session, { base, endAt, paused, ask }); this.game.halted(); } break; // the wait on the grid was skipped, or a break
+      case 'base': if (m.n === this.session?.n) { const { base, endAt, paused, ask, go } = m; Object.assign(this.session, { base, endAt, paused, ask, go }); this.game.halted(); } break; // the wait on the grid was skipped, or a break
       case 'end': if (m.n === this.session?.n) this.session.endAt = m.at; break;
     }
   }
@@ -83,14 +83,14 @@ export class Online {
       const livery = e.bot ? botCar(e.rid) : e.car;
       return { id: e.id, bot: e.bot, player: e.id === this.id, name: e.bot ? botName(e.no, ROSTER[e.rid][0]) : e.name, code: e.bot ? botCode(e.no) : shortName(e.name), rosterId: e.rid, level: e.level, livery, num: livery.num, release: e.release ?? 0, gone: e.gone, away: true };
     });
-    this.race = this.game.sessionStarted(S, { mode: race ? 'race' : 'qualify', warm: S.kind === 'warm' ? st.warm : 0, laps: st.laps, level: st.level, wear: st.wear, seed: S.seed, goAt: race ? S.goAt : null, net: true, grid, clock: this.clock() });
+    this.race = this.game.sessionStarted(S, { mode: race ? 'race' : 'qualify', warm: S.kind === 'warm' ? st.warmup : 0, laps: st.laps, level: st.level, wear: st.wear, seed: S.seed, goAt: race ? S.goAt : null, net: true, grid, clock: this.clock() });
     S.entries.forEach((q, i) => { const e = this.race.entries[i]; e.laps = q.laps.map((t) => ({ t, valid: true })); e.last = q.laps.at(-1) ?? 0; if (q.best) e.best = q.best; if (q.done) this.#home(e, q.time, q.pen ?? 0); });
-    if (S.paused || S.ask) this.game.halted();
+    if (S.paused || S.ask || S.kind === 'warm') this.game.halted();
   }
 
   /** Back after a dropout in the same session: trade what each side missed. */
   #catchUp(S) {
-    for (const k of ['base', 'endAt', 'paused', 'ask']) this.session[k] = S[k]; this.game.halted();
+    for (const k of ['base', 'endAt', 'paused', 'ask', 'go']) this.session[k] = S[k]; this.game.halted();
     S.entries.forEach((q, i) => {
       const e = this.race.entries[i]; if (q.gone) e.gone = true;
       if (q.done && !e.done) { this.#home(e, q.time, q.pen ?? 0); return; }

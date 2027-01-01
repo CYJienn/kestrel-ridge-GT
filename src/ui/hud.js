@@ -69,7 +69,7 @@ export class Hud {
     if (now < this.next) return; this.next = now + 90;
 
     const isRace = race.opt.mode === 'race', quali = race.opt.mode === 'qualify', warm = race.opt.warm;
-    if (warm) { this.set('pos', 'Practice'); this.set('laps', e.done ? 'Done' : e.lap > 0 ? `Lap ${e.lap}/${warm}` : 'Out lap'); }
+    if (warm) { this.set('pos', 'Practice'); this.set('laps', e.lap > 0 ? `Lap ${e.lap}` : 'Out lap'); }
     else if (quali) { this.set('pos', e.done ? `P${e.pos} of ${race.entries.length}` : 'Qualifying'); this.set('laps', e.done ? '' : e.lap > 0 ? 'Flying lap' : 'Out lap'); }
     else this.set('pos', isRace ? `P${e.pos} of ${race.entries.length}` : 'Practice'); if (!quali) this.set('laps', isRace ? `Lap ${clamp(e.lap, 1, race.opt.laps)}/${race.opt.laps}` : `Lap ${Math.max(1, e.lap)}`);
     this.set('last', fmt(e.last)); this.set('best', fmt(e.best)); el('lap-now').classList.toggle('void', e.invalid && (!quali || !!warm)); // in qualifying a trip off the road costs time, the lap still counts
@@ -84,11 +84,12 @@ export class Hud {
 
     const T = el('tower'); T.hidden = !isRace && !quali;
     if (isRace || quali) {
-      const list = race.order; let from = 0; const max = document.body.classList.contains('touch') ? 6 : 12; if (list.length > max) from = clamp(e.pos - Math.ceil(max / 2) - 1, 0, list.length - max);
+      const list = race.order; let from = 0; T.classList.toggle('pens', list.some((q) => q.penalty > 0)); // the column for penalties is only there while someone has one
+      const max = document.body.classList.contains('touch') ? 6 : 12; if (list.length > max) from = clamp(e.pos - Math.ceil(max / 2) - 1, 0, list.length - max);
       list.slice(from, from + max).forEach((q, i) => {
-        let r = this.rows[i]; if (!r) { const d = document.createElement('div'); d.innerHTML = '<b></b><span></span><i></i>'; T.append(d); r = this.rows[i] = { d, k: '' }; }
-        const g = q.gone ? 'Out' : q.absent ? 'Away' : warm ? (Number.isFinite(q.best) ? fmt(q.best) : q.lap > 0 ? `Lap ${Math.min(q.lap, warm)}` : 'Out lap') : quali ? (q.done ? (q.pos === 1 ? fmt(q.total) : `+${q.gap.toFixed(3)}`) : q.lap > 0 ? 'On lap' : 'Out lap') : q.pos === 1 ? (q.done ? 'Finished' : `Lap ${Math.max(1, Math.min(q.lap, race.opt.laps))}`) : q.pit ? 'Pit' : Number.isFinite(q.gap) ? `+${q.gap.toFixed(1)}${q.done ? ' \u2691' : ''}` : '', k = q.pos + q.code + g + q.player + q.bot;
-        if (r.k !== k) { r.k = k; const [a, b, x] = r.d.children; a.textContent = q.pos; b.textContent = q.code; x.textContent = g; r.d.className = 'row' + (q.player ? ' me' : q.bot ? '' : ' human'); }
+        let r = this.rows[i]; if (!r) { const d = document.createElement('div'); d.innerHTML = '<b></b><span></span><i></i><em></em>'; T.append(d); r = this.rows[i] = { d, k: '' }; }
+        const g = q.gone ? 'Out' : q.absent ? 'Away' : warm ? (Number.isFinite(q.best) ? fmt(q.best) : q.lap > 0 ? `Lap ${q.lap}` : 'Out lap') : quali ? (q.done ? (q.pos === 1 ? fmt(q.total) : `+${q.gap.toFixed(3)}`) : q.lap > 0 ? 'On lap' : 'Out lap') : q.pos === 1 ? (q.done ? 'Finished' : `Lap ${Math.max(1, Math.min(q.lap, race.opt.laps))}`) : q.pit ? 'Pit' : Number.isFinite(q.gap) ? `+${q.gap.toFixed(1)}${q.done ? ' \u2691' : ''}` : '', p = q.penalty > 0 ? `+${q.penalty}s` : '', k = [q.pos, q.code, g, p, q.player, q.bot].join();
+        if (r.k !== k) { r.k = k; const [a, b, x, y] = r.d.children; a.textContent = q.pos; b.textContent = q.code; x.textContent = g; y.textContent = p; y.title = p && `${q.penalty} seconds of penalties`; r.d.className = 'row' + (q.player ? ' me' : q.bot ? '' : ' human'); }
       });
       while (this.rows.length > Math.min(max, list.length)) this.rows.pop().d.remove();
     }

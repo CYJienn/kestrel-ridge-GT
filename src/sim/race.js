@@ -34,7 +34,7 @@ const FRONT = 200, GAP = 12, SIDE = 1.7, OUT_PACE = 0.95, FROM = 1000, TICK = 0.
 /**
  * Owns every car, the clock, scoring, pit stops and penalties. No rendering in here.
  * With `parked`, the cars stand on the grid for show. Three modes: `race`, `practice` (one car) and `qualify` (one flying lap each, all at the same time, one behind the other and driving through each other).
- * With `warm`, qualifying is that many practice laps instead, which count for nothing.
+ * With `warm`, qualifying is that many minutes of practice instead: as many laps as fit, and they count for nothing. Whoever runs the session ends it.
  * With `net`, some cars are driven on other computers. Those have `e.remote` set and are only predicted here.
  */
 export class Race {
@@ -46,7 +46,7 @@ export class Race {
     this.hold = 1.2; this.goAt = o.parked ? Infinity : race ? o.goAt ?? this.hold + 5 + 0.5 + R() * 1.6 : 0;
     this.events = [];
     const fuelPerLap = track.fuelLap * o.wear, specs = o.grid ?? this.#soloGrid(R), count = specs.length;
-    this.startFuel = o.fuel ?? clamp(race ? (o.laps + 1.2) * fuelPerLap : o.mode === 'qualify' ? (1.4 + (o.warm || 1)) * fuelPerLap : 30, 8, 100);
+    this.startFuel = o.fuel ?? clamp(race ? (o.laps + 1.2) * fuelPerLap : o.mode === 'qualify' ? (1.4 + (o.warm ? (o.warm * 60) / track.def.par : 1)) * fuelPerLap : 30, 8, 100);
     this.entries = specs.map((spec, g) => {
       const car = new Vehicle(track), base = LEVELS[spec.level] ?? LEVELS[o.level] ?? LEVELS.pro, spread = race ? (0.5 - g / Math.max(1, count - 1)) * 0.022 : 0;
       const e = {
@@ -294,9 +294,9 @@ export class Race {
       }
       e.lap++; e.lapT = 0; e.gate = 0; e.invalid = false; if (e.lap === 1) this.events.push({ type: 'line', entry: e });
       // Everyone drives the full distance, also after the winner is home.
-      const over = this.opt.mode === 'race' ? e.lap > this.opt.laps : this.opt.mode === 'qualify' && e.lap > (this.opt.warm || 1);
+      const over = this.opt.mode === 'race' ? e.lap > this.opt.laps : this.opt.mode === 'qualify' && !this.opt.warm && e.lap > 1;
       if (over && !e.done) {
-        e.done = true; e.total = (this.opt.warm ? (Number.isFinite(e.best) ? e.best : e.last) : this.opt.mode === 'qualify' ? e.last : this.time) + e.penalty;
+        e.done = true; e.total = (this.opt.mode === 'qualify' ? e.last : this.time) + e.penalty;
         if (e.driver && this.opt.net) e.driver.wantPit = true;
         this.events.push({ type: 'finish', entry: e });
         if (e.player) this.finished = true;
@@ -350,7 +350,7 @@ export class Race {
     const E = this.order, race = this.opt.mode === 'race' && !this.opt.parked, first = (a, b) => (a.gone !== b.gone ? a.gone - b.gone : a.released !== b.released ? b.released - a.released : 0);
     let ref = null; if (race) for (const e of E) if (e.done && !e.gone && (!ref || e.total - e.penalty < ref.total - ref.penalty)) ref = e;
     if (ref) for (const e of E) e.behind = e.done ? e.total - ref.total : this.time - this.#when(ref, Math.min(e.progress, this.opt.laps * this.track.L)) + e.penalty - ref.penalty;
-    E.sort((a, b) => first(a, b) || (ref ? a.behind - b.behind : a.done && b.done ? a.total - b.total : a.done ? -1 : b.done ? 1 : b.progress - a.progress));
+    E.sort((a, b) => first(a, b) || (this.opt.warm && a.best !== b.best ? a.best - b.best : ref ? a.behind - b.behind : a.done && b.done ? a.total - b.total : a.done ? -1 : b.done ? 1 : b.progress - a.progress));
     const lead = E[0]; E.forEach((e, i) => { e.pos = i + 1; e.gap = e === lead ? 0 : ref ? e.behind - lead.behind : race ? this.time - this.#when(lead, e.progress) : e.done && lead.done ? e.total - lead.total : NaN; });
   }
 

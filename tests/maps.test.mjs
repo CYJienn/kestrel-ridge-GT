@@ -58,8 +58,10 @@ test('someone who left before the start of qualifying or the race is picked up w
   for (const mode of ['qualify', 'race']) { const r = new Race(T, { mode, laps: 1, seed: 4, net: true, clock: -2, goAt: 3, grid: names(3).map((g) => ({ ...g, release: 4 })) }), [me] = r.entries; r.autopilot(me); r.park(me); while (r.clock < 20) { r.step(DT); r.drain(); } assert.ok(me.car.out && me.car.speed < 0.01, mode); assert.ok(me.progress < 0, mode); r.take(me, false); r.autopilot(me); let k = 0; while (!me.done && k++ < 120 * 200) { r.step(DT); r.drain(); } assert.ok(me.done, mode); }
 });
 
-test('practice laps: as many as asked for, without penalties', () => {
-  const r = new Race(T, { mode: 'qualify', warm: 3, seed: 4, net: true, clock: -2, grid: names(2).map((g) => ({ ...g, release: 4 })) }); for (const e of r.entries) r.autopilot(e); let k = 0; while (!r.entries.every((e) => e.done) && k++ < 120 * 400) { r.step(DT); r.drain(); } assert.deepEqual(r.entries.map((e) => [e.laps.length, e.penalty]), [[3, 0], [3, 0]]); assert.ok(r.entries.every((e) => e.car.fuel > 0.5));
+test('practice goes on until it is ended, without penalties, and the quickest lap is first', () => {
+  const r = new Race(T, { mode: 'qualify', warm: 5, seed: 4, net: true, clock: -2, grid: names(2).map((g) => ({ ...g, release: 4 })) }), [me, other] = r.entries; for (const e of r.entries) r.autopilot(e); while (r.clock < 5 * 60 + 4) { r.step(DT); r.drain(); }
+  for (const e of r.entries) assert.ok(!e.done && e.laps.length >= 2 && e.penalty === 0 && e.car.fuel > 0.5, `${e.laps.length} laps, ${e.car.fuel} l`);
+  me.best = 80; other.best = 79; r.rank(); assert.deepEqual([other.pos, me.pos], [1, 2]); me.best = 78; r.rank(); assert.deepEqual([other.pos, me.pos], [2, 1]);
 });
 
 test('Sepang is laid out like the real circuit, and Chinese New Year is a choice of its own', () => {

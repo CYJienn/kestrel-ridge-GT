@@ -1,4 +1,4 @@
-// The rules of a room: who is in it, who is the host, and the way from lobby to practice laps to qualifying to race to results,
+// The rules of a room: who is in it, who is the host, and the way from lobby to practice to qualifying to race to results,
 // and in a championship on to the next map. Nothing here knows about Cloudflare, so the tests can run it in Node.
 import { VERSION, MAX_CARS, MIN_CARS, CHOICES, ROOM_DEFAULTS, POINTS, FASTEST_POINT, lapsFor, cleanSettings, cleanName, cleanCar, readHead } from '../src/net/protocol.js';
 import { CIRCUITS, circuitById } from '../src/sim/circuit.js';
@@ -8,7 +8,7 @@ const HOST_GRACE = 15e3;          // a host who drops out has this long to come 
 const SEAT_GRACE = 40e3;          // in the lobby, so does everyone else
 const SILENT = 10e3, SILENT_AWAY = 150e3; // no word at all: the connection is dead. Browsers slow hidden tabs down to one message a minute.
 const STALLED = 4e3;               // connected, but not sending the cars it should drive
-const ABSENT = 30e3;               // when only absent players are still on the road, they have this long to come back
+const ABSENT = 30e3;               // when only absent players are still on the road, they have this long to come back. They count that long in a vote to start qualifying, too.
 const FORGET = 180e3;              // who has been away for longer than this is not on the grid of the next race in a championship
 const RELEASE = 6;                // seconds
 const GRID_TIME = 13;             // seconds to look at the qualifying result before the start lights
@@ -85,7 +85,7 @@ export class RoomCore {
   drop(id) {
     const s = this.seat(id); if (!s || !s.online) return;
     s.online = false; s.offAt = this.io.now(); s.ready = s.prac = false;
-    this.#room(); this.#assign(); this.#deadline(); this.#counted(); this.save();
+    this.#room(); this.#assign(); this.#deadline(); this.#counted(); this.#agreed(); this.save();
   }
 
   /** Someone leaves on purpose. During a race or a championship the seat is kept, so they can come back to the same car. `out`: the host removed them, and that is final. */
@@ -98,7 +98,7 @@ export class RoomCore {
     if (d.cup) delete d.cup.rows[id];
     if (d.host === id) this.#newHost();
     if (code) this.io.close(id, code);
-    this.#room(); this.#assign(); this.#check(); this.#counted();
+    this.#room(); this.#assign(); this.#check(); this.#counted(); this.#agreed();
   }
 
   #newHost() { const p = this.data.seats.filter((s) => !s.bot && !s.left); this.data.host = (p.find((s) => s.online && !s.away) ?? p.find((s) => s.online) ?? p[0])?.id ?? 0; }
@@ -122,7 +122,7 @@ export class RoomCore {
       case 'me': if (m.name !== undefined) s.name = this.#freeName(cleanName(m.name, s.name), id); if (m.car) s.car = cleanCar(m.car, s.car); break;
       case 'ready': if (s.ready === !!m.on) return; s.ready = !!m.on; break;
       case 'practice': if (!!s.prac === !!m.on) return; s.prac = !!m.on; break;
-      case 'away': if (s.away === !!m.on) return; s.away = !!m.on; this.#room(); this.#assign(); this.#deadline(); this.#counted(); this.save(); return;
+      case 'away': if (s.away === !!m.on) return; s.away = !!m.on; if (s.away) s.awayAt = this.io.now(); this.#room(); this.#assign(); this.#deadline(); this.#counted(); this.#agreed(); this.save(); return;
       case 'leave': this.#leave(id, 4008); this.save(); return;
       case 'set': if (!host || !lobby) return; { const set = cleanSettings(m.settings, d.settings); set.max = Math.max(set.max, d.seats.length); d.settings = set; } break;
       case 'bot': if (!host || !lobby) return; for (let k = Math.min(MAX_CARS, m.n | 0); k > 0; k--) if (!this.#addBot(m.level)) break; break;
@@ -130,7 +130,7 @@ export class RoomCore {
       case 'loaded': if (!CHOICES.track.includes(m.track) || s.track === m.track) return; s.track = m.track; if (d.stage?.kind === 'load') { this.#loaded(); if (d.stage) this.#room(); } return;
       case 'map': this.#pick(s, m.id); return;
       case 'skip': this.#skip(s); return;
-      case 'pause': this.#ask(s, !!m.on); return;
+      case 'pause': this.#ask(s, !!m.on); this.#agreed(); return;
       case 'kick': {
         const q = this.seat(m.id); if (!host || !q || q === s) return;
         if (q.bot) { if (!lobby) return; d.seats = d.seats.filter((x) => x !== q); break; }
@@ -166,6 +166,7 @@ export class RoomCore {
     const at = S ?? G; if (at?.ask && !at.paused && now > at.ask.at + ASK) { delete at.ask; this.#asked(); }
     if (S && !S.paused) { if (S.kind !== 'race' && now > S.base + S.limit * 1000) this.#over(); else if (S.endAt && now > S.endAt) this.#over(); }
     else if (G && !G.paused && now >= G.until) this.#stageOver();
+    this.#agreed();
   }
   /** Have a look again in `ms`, also if nobody sends anything. */
   #wake(ms) { this.io.wake?.(Math.max(0, ms) + 20); }
@@ -176,7 +177,7 @@ export class RoomCore {
     for (const s of this.data.seats) {
       if (s.bot || !s.online) continue; if (!this.seen.has(s.id)) this.seen.set(s.id, now);
       if (now - this.seen.get(s.id) > (s.away ? SILENT_AWAY : SILENT)) { this.io.close(s.id, 4010); this.drop(s.id); continue; }
-      if (S && !S.paused && !s.away && now > S.base && this.runners.includes(s.id) && now - Math.max(S.base, S.since ?? 0, this.drove.get(s.id) ?? 0) > STALLED && this.data.seats.some((q) => q !== s && !q.bot && q.online && !q.away)) { s.away = true; this.#room(); this.#assign(); this.#deadline(); this.save(); }
+      if (S && !S.paused && !s.away && now > S.base && this.runners.includes(s.id) && now - Math.max(S.base, S.since ?? 0, this.drove.get(s.id) ?? 0) > STALLED && this.data.seats.some((q) => q !== s && !q.bot && q.online && !q.away)) { s.away = true; s.awayAt = now; this.#room(); this.#assign(); this.#deadline(); this.save(); }
     }
   }
 
@@ -193,7 +194,7 @@ export class RoomCore {
   /** Votes so far, and how many it takes: more than half. */
   #tally(ids) { const v = this.#voters(); return { have: ids.filter((id) => v.includes(id)).length, need: Math.floor(v.length / 2) + 1 }; }
 
-  // --- Practice laps, qualifying, race ----------------------------------------
+  // --- Practice, qualifying, race ----------------------------------------
 
   /** Begin with a single race or a championship, on the map from the settings. */
   #start() {
@@ -208,7 +209,7 @@ export class RoomCore {
   #go(track) { this.data.next = track; if (this.#allLoaded(track)) this.#first(); else this.#stage('load', { track }); }
   #allLoaded(track) { const here = this.#here(); return this.data.seats.every((s) => !here.includes(s.id) || s.track === track); }
   #loaded() { const G = this.data.stage; if (G?.kind === 'load' && !G.paused && this.#allLoaded(G.track)) this.#first(); }
-  #first() { this.data.stage = null; if (this.data.settings.warm) this.#warm(); else this.#qualify(); }
+  #first() { this.data.stage = null; if (this.data.settings.warmup) this.#warm(); else this.#qualify(); }
 
   #open(kind, entries, wait, extra) {
     const d = this.data; d.sessions = (d.sessions + 1) & 0xffff; this.last.clear();
@@ -223,8 +224,8 @@ export class RoomCore {
     return this.data.seats.filter((s) => (s.bot ? bots : s.online || (this.data.cup && now - s.offAt < FORGET))).sort((a, b) => a.bot - b.bot)
       .map((s) => ({ id: s.id, bot: s.bot, no: s.bot ? ++no : 0, level: s.level, rid: s.rid ?? -1, name: s.name ?? '', car: s.car ?? null, release: RELEASE, laps: [], done: false, gone: false, prog: 0 }));
   }
-  /** A few laps to get to know the map, for people only. They count for nothing. */
-  #warm() { const laps = this.data.settings.warm; this.#open('warm', this.#field(false), 2, { limit: RELEASE + laps * lapOf(this.data.next).most }); }
+  /** Some minutes to get to know the map, for people only. They count for nothing. The clock ends them, so nobody can hold up the others. */
+  #warm() { const wait = 2, limit = RELEASE + this.data.settings.warmup * 60; this.#open('warm', this.#field(false), wait, { limit, limitAt: this.io.now() + (wait + limit) * 1000 }); }
   /** Everyone gets one flying lap, all at the same time. Cars drive through each other, so nobody is held up. */
   #qualify() { this.#open('qualify', this.#field(true), 2, { limit: RELEASE + lapOf(this.data.next).most }); }
 
@@ -238,8 +239,19 @@ export class RoomCore {
   /** Whatever is on now has ended: on to the next part. */
   #over() { const k = this.data.session.kind; if (k === 'warm') this.#qualify(); else if (k === 'qualify') this.#race(); else this.#finish(); }
 
+  /** One vote to end practice and go on to qualifying. Here the host has one vote like everybody else. */
+  #enough(s) { const S = this.data.session; if (S.paused || !this.#voters().includes(s.id)) return; S.go ??= { ids: [], by: s.name }; if (S.go.ids.includes(s.id)) return; S.go.ids.push(s.id); this.#agreed(); }
+  /** More than half? Also asked when someone leaves, because then it takes fewer. A reload or a glance at another tab changes nothing: who drops out still counts for a while, and so does their vote. */
+  #agreed() {
+    const S = this.data.session; if (S?.kind !== 'warm' || !S.go) return; const now = this.io.now(), here = (s) => s && !s.left && ((s.online && !s.away) || now - Math.max(s.offAt ?? 0, s.awayAt ?? 0) < ABSENT);
+    const all = S.entries.filter((e) => !e.gone && here(this.seat(e.id))).map((e) => e.id), ids = S.go.ids.filter((id) => all.includes(id)), have = ids.length, need = Math.floor(all.length / 2) + 1;
+    if (have >= need && !S.paused) { this.#over(); return; } if (have === S.go.have && need === S.go.need) return;
+    if (have) Object.assign(S.go, { ids, have, need }); else delete S.go; this.#zero(); this.save();
+  }
+
   /** Cut the wait short, on the starting grid or between two races: the host decides alone, the others by majority. */
   #skip(s) {
+    if (this.data.session?.kind === 'warm') { this.#enough(s); return; }
     const { session: S, stage: G, host } = this.data, now = this.io.now(), grid = S?.kind === 'race' && !S.paused && S.base - now >= SKIP_TO, rest = !S && G && !G.paused && G.kind !== 'load' && G.kind !== 'vote'; if (!grid && !rest) return;
     const boss = host === s.id; if (!boss && !this.#voters().includes(s.id)) return; const at = grid ? S : G; at.votes ??= [];
     if (!at.votes.includes(s.id)) at.votes.push(s.id); const { have, need } = this.#tally(at.votes), go = boss || have >= need;
@@ -247,7 +259,7 @@ export class RoomCore {
     if (go) { S.base = now + SKIP_TO; this.#zero(); this.save(); } else this.#all({ t: 'votes', n: S.n, have, need, ids: S.votes });
   }
   /** Tell everyone where the clock is. */
-  #zero() { const S = this.data.session; this.#all({ t: 'base', n: S.n, base: S.base, endAt: S.endAt ?? null, paused: S.paused ?? null, ask: S.ask ?? null }); }
+  #zero() { const S = this.data.session; this.#all({ t: 'base', n: S.n, base: S.base, endAt: S.endAt ?? null, paused: S.paused ?? null, ask: S.ask ?? null, go: S.go ?? null }); }
 
   // --- A break that most players want ---------------------------------------------
 
@@ -349,7 +361,7 @@ export class RoomCore {
   }
 
   #done(id, m) {
-    const S = this.data.session, e = this.#mine(id, m), pen = Math.min(255, Math.max(0, +m.pen || 0)); let t = +m.time; if (!e || !Number.isFinite(t)) return; const { least } = lapOf(S.track);
+    const S = this.data.session, e = this.#mine(id, m), pen = Math.min(255, Math.max(0, +m.pen || 0)); let t = +m.time; if (!e || S.kind === 'warm' || !Number.isFinite(t)) return; const { least } = lapOf(S.track);
     // The browser times its own cars to the physics step; the server only checks that the claim fits the clock.
     if (S.kind === 'race') { const real = this.#clock() - S.goAt; if (real < least * S.settings.laps) return; if (Math.abs(t - real - pen) > 4) t = real + pen; } else if (S.kind === 'qualify' && !(t > least)) return;
     Object.assign(e, { done: true, time: t, pen, stops: Math.min(99, m.stops | 0) });
@@ -372,7 +384,7 @@ export class RoomCore {
   #all(m) { for (const s of this.data.seats) if (!s.bot && s.online) this.io.send(s.id, m); }
   #room() {
     const d = this.data, cup = d.cup && { races: d.cup.races, done: d.cup.done, played: d.cup.played, rows: table(d.cup.rows) };
-    this.#all({ t: 'room', room: { code: d.code, host: d.host, phase: this.phase, settings: d.settings, seats: d.seats.map(({ token, offAt, ...s }) => s), stage: d.stage, cup, results: d.stage ? d.results : null } });
+    this.#all({ t: 'room', room: { code: d.code, host: d.host, phase: this.phase, settings: d.settings, seats: d.seats.map(({ token, offAt, awayAt, ...s }) => s), stage: d.stage, cup, results: d.stage ? d.results : null } });
   }
 }
 
