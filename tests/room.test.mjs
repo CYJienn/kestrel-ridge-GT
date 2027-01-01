@@ -26,6 +26,13 @@ test('the first player is the host, and only the host can change the room', () =
   assert.ok(!JSON.stringify(r.last(b, 'room')).includes('token-'), 'secrets stay on the server');
 });
 
+test('a host who turns the cheering off has the last word', () => {
+  const r = open({ laps: 1 }), a = r.join('Ana'), b = r.join('Ben'), fans = () => r.room.data.settings.fans; assert.equal(fans(), 1, 'on unless someone minds');
+  r.room.message(b, { t: 'set', settings: { fans: 0 } }); assert.equal(fans(), 1, 'a guest cannot turn it off for the others');
+  r.room.message(a, { t: 'set', settings: { fans: 0 } }); assert.equal(r.last(b, 'room').room.settings.fans, 0, 'everyone hears about it'); r.room.message(b, { t: 'set', settings: { fans: 1 } }); assert.equal(fans(), 0, 'and no guest can turn it on again');
+  r.room.message(a, { t: 'start' }); for (const id of [a, b]) r.room.message(id, { t: 'set', settings: { fans: 1 } }); assert.equal(fans(), 0, 'nobody can during the race, not even the host');
+});
+
 test('players and bots share the places in a room', () => {
   const r = open({ max: 4 }), a = r.join('Ana'); r.room.message(a, { t: 'bot', n: 24 }); assert.equal(r.room.data.seats.length, 4);
   assert.deepEqual(r.join('Ben'), { error: 4003 }); const bot = r.room.data.seats.find((s) => s.bot); r.room.message(a, { t: 'kick', id: bot.id }); assert.ok(r.join('Ben') > 0);

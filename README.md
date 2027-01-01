@@ -85,6 +85,8 @@ Choose 3, 5 or 10 maps, or any number from 2 to 30. The same players and bots ra
 
 The courses of Sepang and Marina Bay follow map data of the real roads. Heights, buildings and the pit lanes are only made to look like them, and at Sepang the start line is a bit further back, so that 24 cars fit on the straight. Sepang has the Malaysian flag on the bank outside the first corner, with the name of the country above it. Marina Bay is always raced at night, with the skyline where it is in reality, the name of the city on the pit building, and flags of Singapore along the walls.
 
+**Fans cheering** can be turned off for your own device: in the settings on the start page, in the room, and in the menu during a race. The host can also turn it off for the whole room before the start. Then it stays off for everyone until the race or championship is over.
+
 **CNY theme** dresses Sepang and Marina Bay up for Chinese New Year: lanterns, a festive gate over the road, a dragon dancing on the pit roof, and fireworks that you hear when you can see them. Music plays now and then during the race and when the winner comes home, and lion dance drums on the podium. Sepang gets blossom trees too. The host of a room switches it on or off, and so can you in a solo race. It only changes how the map looks and sounds, not how the cars drive.
 
 To add one, describe it in `src/sim/circuit.js`: corners, heights and a theme. `npm test` then checks that it does not run into itself and that bots get round.
