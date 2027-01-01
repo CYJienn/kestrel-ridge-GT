@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { RoomCore, table } from '../server/room.js';
 import { VERSION, writeCars } from '../src/net/protocol.js';
 
-/** A room with a clock we can turn, and players who only listen. */
+/** A room with a clock we can turn, and players who only listen. No practice unless the test asks for it. */
 function open(settings = {}) {
   const box = new Map(), io = { t: 1e6, now: () => io.t, random: () => 0.5, send: (id, m) => { (box.get(id) ?? box.set(id, []).get(id)).push(m); }, close: (id, code) => io.send(id, { closed: code }), save: (d) => { io.saved = JSON.stringify(d); } };
-  const room = RoomCore.create(io, 'ABC234', settings);
+  const room = RoomCore.create(io, 'ABC234', { warmup: 0, ...settings });
   const join = (name, token = `token-${name}`) => { const r = room.join({ t: 'hello', v: VERSION, token, name, car: {} }); if (r.id) { room.welcome(r.id); load(r.id, 'kestrel'); } return r.id ?? r; };
   const load = (id, track) => room.message(id, { t: 'loaded', track }); // the browser has this map ready
   const last = (id, t) => box.get(id)?.filter((m) => m.t === t).at(-1);
@@ -166,12 +166,28 @@ test('a car state from the future is not passed on', () => {
 
 test('a token that is not text is refused', () => { const r = open(); assert.deepEqual(r.room.join({ v: VERSION, token: { toString: 1 }, name: 'X' }), { error: 4004 }); });
 
-// --- Practice laps, absent players, breaks, championship -------------------------------------------------
+// --- Practice, absent players, breaks, championship -------------------------------------------------
 
-test('practice laps come before qualifying, for people only', () => {
-  const r = open({ warm: 2 }), a = r.join('Ana'), b = r.join('Ben'); r.room.message(a, { t: 'bot', n: 2 }); r.room.message(a, { t: 'start' }); assert.equal(r.room.phase, 'warm'); assert.deepEqual(S(r).entries.map((e) => e.id), [a, b]); assert.equal(S(r).settings.warm, 2);
-  finish(r, [[a, 95]]); assert.equal(r.room.phase, 'warm'); finish(r, [[b, 120]]); assert.equal(r.room.phase, 'qualify'); assert.equal(S(r).entries.length, 4); assert.ok(S(r).entries.every((e) => !e.laps.length), 'practice counts for nothing');
-  const q = open({ warm: 9 }); assert.equal(q.room.data.settings.warm, 3, 'three at most'); const c = q.join('Cho'); q.join('Dee'); q.room.message(c, { t: 'start' }); q.room.message(c, { t: 'stop' }); assert.equal(q.room.phase, 'qualify', 'the host can end practice');
+test('practice comes before qualifying, for people only, and the clock ends it', () => {
+  assert.equal(RoomCore.create({ now: () => 0, save() {} }, 'ABC234', {}).data.settings.warmup, 3, 'three minutes unless the host wants something else');
+  const r = open({ warmup: 2 }), a = r.join('Ana'), b = r.join('Ben'); r.room.message(a, { t: 'bot', n: 2 }); r.room.message(a, { t: 'start' }); assert.equal(r.room.phase, 'warm'); assert.deepEqual(S(r).entries.map((e) => e.id), [a, b]);
+  assert.equal(S(r).endAt - S(r).base, (6 + 2 * 60) * 1000, 'two minutes from the moment the cars are let go'); assert.equal(r.last(b, 'end').at, S(r).endAt, 'every browser can show the time that is left');
+  finish(r, [[a, 95], [b, 97]]); assert.equal(r.room.phase, 'warm', 'nobody can finish practice'); assert.ok(S(r).entries.every((e) => !e.done && e.laps.length === 1));
+  r.wait(126, a, b); assert.equal(r.room.phase, 'warm'); r.wait(4, a, b); assert.equal(r.room.phase, 'qualify', 'however slow somebody is'); assert.equal(S(r).entries.length, 4); assert.ok(S(r).entries.every((e) => !e.laps.length), 'practice counts for nothing');
+  const q = open({ warmup: 99 }); assert.equal(q.room.data.settings.warmup, 30, 'half an hour at most'); const c = q.join('Cho'); q.join('Dee'); q.room.message(c, { t: 'start' }); q.room.message(c, { t: 'stop' }); assert.equal(q.room.phase, 'qualify', 'the host can end practice');
+});
+
+test('more than half of the players can start qualifying early', () => {
+  const start = (n) => { const r = open({ warmup: 5 }), ids = ['Ana', 'Ben', 'Cho', 'Dee', 'Eva'].slice(0, n).map((q) => r.join(q)); r.room.message(ids[0], { t: 'bot', n: 2 }); r.room.message(ids[0], { t: 'start' }); assert.equal(r.room.phase, 'warm'); return { r, ids, yes: (i) => r.room.message(ids[i], { t: 'skip' }) }; };
+  let { r, ids, yes } = start(4); yes(1); assert.deepEqual(r.last(ids[3], 'base').go, { ids: [ids[1]], by: 'Ben', have: 1, need: 3 }, 'everybody sees who asked, and how many it takes'); yes(1); assert.equal(S(r).go.have, 1, 'one vote each');
+  yes(0); assert.equal(r.room.phase, 'warm', 'the host has one vote like everybody else'); yes(3); assert.equal(r.room.phase, 'qualify'); assert.equal(S(r).go, undefined);
+  ({ r, ids, yes } = start(4)); yes(1); yes(2); r.room.message(ids[3], { t: 'leave' }); assert.equal(r.room.phase, 'qualify', 'two of three are enough once the fourth has left');
+  const drive = (s, ...who) => { for (let k = 0; k < s && r.room.phase === 'warm'; k++) { for (const id of who) r.room.binary(id, state(S(r).n, [idx(r, id)])); r.wait(1, ...ids); } };
+  ({ r, ids, yes } = start(2)); yes(0); r.room.drop(ids[1]); drive(20, ids[0]); assert.equal(r.room.phase, 'warm', 'a reload does not hand the decision to the others'); r.join('Ben'); drive(60, ...ids); assert.equal(S(r).go.have, 1); r.room.message(ids[1], { t: 'away', on: true }); drive(20, ids[0]); assert.equal(r.room.phase, 'warm', 'nor does a look at another tab'); drive(12, ids[0]); assert.equal(r.room.phase, 'qualify', 'but nobody is waited for forever');
+  ({ r, ids, yes } = start(3)); yes(2); r.room.drop(ids[2]); r.wait(20, ids[0], ids[1]); assert.equal(S(r).go.have, 1); r.wait(12, ids[0], ids[1]); assert.equal(S(r).go, undefined, 'a vote leaves with the one who gave it'); assert.equal(r.room.phase, 'warm');
+  ({ r, ids, yes } = start(1)); yes(0); assert.equal(r.room.phase, 'qualify', 'alone, one vote is all of them');
+  ({ r, ids, yes } = start(2)); for (const id of ids) r.room.message(id, { t: 'pause', on: true }); assert.ok(S(r).paused); const left = S(r).endAt - S(r).paused; yes(0); yes(1); assert.equal(r.room.phase, 'warm', 'not during a break'); r.wait(400, ...ids); assert.equal(r.room.phase, 'warm', 'the clock stands still');
+  for (const id of ids) r.room.message(id, { t: 'pause', on: false }); assert.ok(Math.abs(S(r).endAt - r.io.t - 3000 - left) < 50, 'and goes on where it was');
 });
 
 test('nobody starts before every browser has the map, but one that never gets it does not block the room', () => {

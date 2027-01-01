@@ -256,7 +256,7 @@ class Game {
   sessionStarted(S, opt) {
     this.setEnv(S.settings); this.podium?.dispose(); this.podium = null; this.busy(); this.free = false; this.parked = null; this.results = this.final = null; this.screens.close(); this.sound.start(); this.setRace(opt); this.tellTrack(); this.drive(); this.litN = null;
     if (S.kind === 'race' && this.race.clock < -1) { const N = this.net; this.showGrid = () => { this.screens.gridLaps = S.settings.laps; this.screens.grid(this.race, S.quali, N.id, { host: N.host, skip: () => N.send({ t: 'skip' }) }); }; this.showGrid(); this.gridUp = true; this.focus = this.race.playerEntry; this.hud.show(false); this.input.capture = false; } else this.gridUp = false;
-    if (S.kind !== 'race') this.hud.note([S.of ? `Race ${S.no} of ${S.of}` : '', this.track.name, opt.warm ? `${opt.warm} practice ${opt.warm === 1 ? 'lap' : 'laps'}` : 'Qualifying'].filter(Boolean).join(' \u00b7 '), '', 5000);
+    if (S.kind !== 'race') this.hud.note([S.of ? `Race ${S.no} of ${S.of}` : '', this.track.name, opt.warm ? `${opt.warm} ${opt.warm === 1 ? 'minute' : 'minutes'} of practice` : 'Qualifying'].filter(Boolean).join(' \u00b7 '), '', 5000);
     return this.race;
   }
   /** Players want to cut the wait on the grid short. */
@@ -275,10 +275,15 @@ class Game {
     const N = this.net, S = N.session; if (!S || !this.race) return; const stood = this.still; this.still = !!S.paused;
     if (S.paused) { this.overlay = true; this.input.capture = false; this.hud.ask(''); this.screens.halted(N, { goOn: () => N.send({ t: 'pause', on: false }), leave: () => this.leaveRoom(), stop: () => N.send({ t: 'stop' }), end: () => N.send({ t: 'end' }) }); return; }
     if (stood) { this.overlay = false; this.input.capture = !this.gridUp; this.screens.close(); if (this.gridUp) this.showGrid(); else document.getElementById('view').focus({ preventScroll: true }); }
-    const { ask } = S, mine = ask?.ids.includes(N.id); this.hud.ask(ask ? `${ask.by} wants a break: ${ask.have} of ${ask.need} votes` : '', { yes: mine ? 'You voted' : this.touch.on ? 'Yes, pause' : `Yes, pause (${keyNames(this.input.map, 'yes')})`, on: mine });
+    const { ask } = S, mine = ask?.ids.includes(N.id); if (!ask && S.kind === 'warm') { this.askStart(); return; } this.hud.ask(ask ? `${ask.by} wants a break: ${ask.have} of ${ask.need} votes` : '', { yes: mine ? 'You voted' : this.touch.on ? 'Yes, pause' : `Yes, pause (${keyNames(this.input.map, 'yes')})`, on: mine });
   }
   /** The key and the button for \u201cyes\u201d: ready in the room, or a vote. */
-  yes() { const N = this.net, S = N?.session; if (this.free) { if (N.host) N.send({ t: 'start' }); else N.send({ t: 'ready', on: !N.seat?.ready }); } else if (S?.paused) N.send({ t: 'pause', on: false }); else if (S?.ask) N.send({ t: 'pause', on: true }); }
+  yes() { const N = this.net, S = N?.session; if (this.free) { if (N.host) N.send({ t: 'start' }); else N.send({ t: 'ready', on: !N.seat?.ready }); } else if (S?.paused) N.send({ t: 'pause', on: false }); else if (S?.ask) N.send({ t: 'pause', on: true }); else if (S?.kind === 'warm') N.send({ t: 'skip' }); }
+  /** During practice: a vote to go on to qualifying now. */
+  askStart() {
+    const N = this.net, { go } = N.session, mine = go?.ids.includes(N.id), key = this.touch.used ? '' : ` (${keyNames(this.input.map, 'yes')})`; if (!this.race.playerEntry.player) { this.hud.ask(''); return; }
+    this.hud.ask(go ? `${go.ids[0] === N.id ? 'You want' : `${go.by} wants`} to start qualifying: ${go.have} of ${go.need} votes` : 'Ready for qualifying?', { yes: mine ? 'You voted' : N.solo ? `Start now${key}` : go ? `Yes, start${key}` : `Vote to start${key}`, on: !!mine });
+  }
   sessionEnded(results) {
     this.screens.close(); this.parked = null; if (!this.net.room) return;
     if (!results) return; this.results = results; const R = this.race, order = results.rows.map((q) => R.entries.find((e) => e.id === q.id)).filter(Boolean); this.offTrack();
@@ -402,8 +407,8 @@ class Game {
     // Only the cars that are still racing take turns. From a car that has just finished, the next one is the first of them.
     if (step && pick.length) { const k = pick.indexOf(w); w = pick[k < 0 ? (step > 0 ? 0 : pick.length - 1) : (k + step + pick.length) % pick.length]; this.doneT = 0; } else if (w?.done || w?.gone) { if ((this.doneT = (this.doneT ?? 0) + dt) > 3) w = null; }
     if (!w) { w = run[0] ?? on[0] ?? R.playerEntry; this.doneT = 0; } if (w !== this.watched) { this.watched = w; this.rig.cut(); }
-    const n = run.length, quali = R.opt.mode === 'qualify', me = R.playerEntry, got = !me.player ? 'You joined during a race. You are in the next one.' : R.opt.warm ? 'Your practice laps are done.' : quali ? `Your lap: ${fmt(me.total)}, P${me.pos} so far.` : `You finished P${me.pos}.`;
-    this.hud.watch(`<b>${quali ? '' : `P${w.pos} `}${esc(w.name)}</b><span>${got} ${n ? `Waiting for ${n === 1 ? esc(run[0].name) : `${n} cars`} to finish.` : apart.length ? `Waiting for ${apart.map((e) => esc(e.name)).join(', ')} to come back.` : 'Everyone is home.'}</span>${this.touch.on ? '' : `<span>${n > 1 ? '\u2190 \u2192 or A D for another car, ' : ''}${keyNames(I.map, 'view')} for another view</span>`}`, this.solo && n ? (this.fast ? 'Skipping ahead\u2026' : R.opt.warm ? 'Skip to qualifying' : quali ? 'Skip to the grid' : 'Skip to the results') : '');
+    const n = run.length, quali = R.opt.mode === 'qualify', me = R.playerEntry, got = !me.player ? 'You joined during a race. You are in the next one.' : quali ? `Your lap: ${fmt(me.total)}, P${me.pos} so far.` : `You finished P${me.pos}.`;
+    this.hud.watch(`<b>${quali ? '' : `P${w.pos} `}${esc(w.name)}</b><span>${got} ${R.opt.warm ? 'This is the practice before qualifying.' : n ? `Waiting for ${n === 1 ? esc(run[0].name) : `${n} cars`} to finish.` : apart.length ? `Waiting for ${apart.map((e) => esc(e.name)).join(', ')} to come back.` : 'Everyone is home.'}</span>${this.touch.on ? '' : `<span>${n > 1 ? '\u2190 \u2192 or A D for another car, ' : ''}${keyNames(I.map, 'view')} for another view</span>`}`, this.solo && n ? (this.fast ? 'Skipping ahead\u2026' : quali ? 'Skip to the grid' : 'Skip to the results') : '');
   }
 
   doShift(car, d) { if (car.shift(d)) this.sound.burst(d > 0 ? 900 : 600, 0.05, 0.16, 'bandpass'); }
@@ -422,7 +427,7 @@ class Game {
       else if (e.type === 'resets' && mine) H.note(`Reset: warning ${e.n} of ${RESETS - 1}${e.n === RESETS - 1 ? `. Next time costs ${RESET_PENALTY} seconds` : ''}`, 'warn', 3000);
       else if (e.type === 'penalty' && mine) H.note(`${e.why}: ${e.add} second penalty`, 'bad', 3600);
       else if (e.type === 'pit' && mine) H.note('Fuel and tires: hold still', '', 5000); else if (e.type === 'pitdone' && mine) H.note('Go. Pit limiter is on until the exit.', 'good');
-      else if (e.type === 'finish' && mine) { H.note(warm ? 'Practice is over. Now the others finish theirs' : quali ? `Qualifying lap ${fmt(me.total)}${me.penalty ? `, with ${me.penalty} s of penalties` : ''}` : `Finished P${me.pos}`, me.pos === 1 ? 'best' : 'good', 4000); this.finishT = 0; this.race.autopilot(me, { ...me.ai, skill: 0.8 }); }
+      else if (e.type === 'finish' && mine) { H.note(quali ? `Qualifying lap ${fmt(me.total)}${me.penalty ? `, with ${me.penalty} s of penalties` : ''}` : `Finished P${me.pos}`, me.pos === 1 ? 'best' : 'good', 4000); this.finishT = 0; this.race.autopilot(me, { ...me.ai, skill: 0.8 }); }
       else if (e.type === 'finish' && !e.entry.bot) this.finished(e.entry);
       if (e.type === 'finish' && this.race.opt.mode === 'race' && !this.race.opt.warm && e.entry.pos === 1) this.sound.winner();
     }

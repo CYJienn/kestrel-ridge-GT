@@ -28,7 +28,7 @@ class Game {
 }
 
 test('a solo race goes through qualifying, grid, race and results like a room does', async () => {
-  const g = new Game({ settings: { max: 24, laps: 1, limit: 4 }, levels: Array.from({ length: 23 }, (_, i) => ['rookie', 'amateur', 'pro', 'elite'][i % 4]) }), N = g.net; await soon();
+  const g = new Game({ settings: { max: 24, laps: 1, limit: 4, warmup: 0 }, levels: Array.from({ length: 23 }, (_, i) => ['rookie', 'amateur', 'pro', 'elite'][i % 4]) }), N = g.net; await soon();
   assert.equal(N.room.seats.length, 24); assert.ok(N.host); assert.equal(N.room.seats[4].level, 'elite'); N.send({ t: 'start' }); await soon();
   assert.equal(g.race.opt.mode, 'qualify'); assert.equal(g.race.entries[0].name, 'Jien'); assert.equal(g.race.entries[3].code, 'BO3'); assert.match(g.race.entries[3].name, /^\[Bot 3\]/);
   await g.play(200, 0.4, () => g.kinds.length > 1); const quali = N.session.quali; assert.equal(g.race.opt.mode, 'race'); assert.ok(quali.every((q) => q.time > 85)); assert.deepEqual(quali.map((q) => q.time), quali.map((q) => q.time).sort((a, b) => a - b));
@@ -40,9 +40,9 @@ test('a solo race goes through qualifying, grid, race and results like a room do
   N.send({ t: 'start' }); await soon(); assert.equal(g.race.opt.mode, 'qualify', 'and again');
 });
 
-test('a solo championship: practice lap, two maps, votes, podium and final standings', async () => {
-  const g = new Game({ settings: { max: 5, laps: 1, races: 2, warm: 1, limit: 3 }, levels: ['elite', 'pro', 'amateur', 'rookie'] }), N = g.net; await soon(); g.onRoom = () => { if (N.stage?.kind === 'vote' && !N.stage.picks[N.id]) N.send({ t: 'map', id: 'cinder' }); };
-  N.send({ t: 'start' }); await soon(); assert.equal(g.race.opt.warm, 1); assert.equal(g.race.entries.length, 1, 'bots do not practice'); await g.play(250, 0.4, () => g.kinds.length > 1); assert.equal(g.kinds[1], 'qualify'); assert.equal(g.race.entries.length, 5);
+test('a solo championship: a minute of practice, two maps, votes, podium and final standings', async () => {
+  const g = new Game({ settings: { max: 5, laps: 1, races: 2, warmup: 1, limit: 3 }, levels: ['elite', 'pro', 'amateur', 'rookie'] }), N = g.net; await soon(); g.onRoom = () => { if (N.stage?.kind === 'vote' && !N.stage.picks[N.id]) N.send({ t: 'map', id: 'cinder' }); };
+  N.send({ t: 'start' }); await soon(); assert.equal(g.race.opt.warm, 1); assert.equal(g.race.entries.length, 1, 'bots do not practice'); assert.equal(N.left, 60, 'the timer starts with the cars'); await g.play(30, 0.4); assert.ok(Math.abs(N.left - 38) < 1, `${N.left}`); await g.play(250, 0.4, () => g.kinds.length > 1); assert.equal(g.kinds[1], 'qualify'); assert.equal(g.race.entries.length, 5);
   await g.play(900, 0.4, () => N.room.cup?.done === 1); const one = g.results[0]; assert.equal(one.track, 'kestrel'); assert.deepEqual([one.no, one.of], [1, 2]); const fast = one.rows.find((q) => q.fast); assert.equal(fast.best, Math.min(...one.rows.filter((q) => q.clean && q.done).map((q) => q.best)));
   assert.deepEqual(one.rows.map((q) => q.pts - (q.fast ? 1 : 0)), [25, 18, 15, 12, 10]);
   await g.play(1500, 0.4, () => g.final); assert.deepEqual(g.stages, ['result', 'table', 'vote', 'load', 'result', 'podium']); assert.equal(g.results[1].track, 'cinder', 'the map that was voted for'); assert.equal(g.track.id, 'cinder');
@@ -51,7 +51,7 @@ test('a solo championship: practice lap, two maps, votes, podium and final stand
 });
 
 test('while a solo race is paused, nothing moves and no time runs out', async () => {
-  const g = new Game({ settings: { max: 3, laps: 2 }, levels: ['pro', 'pro'] }), N = g.net; await soon(); N.send({ t: 'start' }); await soon(); await g.play(20, 0.1); const at = N.clock(); await new Promise((r) => setTimeout(r, 300)); assert.equal(N.clock(), at); assert.ok(!N.seat.away);
+  const g = new Game({ settings: { max: 3, laps: 2, warmup: 0 }, levels: ['pro', 'pro'] }), N = g.net; await soon(); N.send({ t: 'start' }); await soon(); await g.play(20, 0.1); const at = N.clock(); await new Promise((r) => setTimeout(r, 300)); assert.equal(N.clock(), at); assert.ok(!N.seat.away);
   N.conn.restart(); await soon(); assert.ok(N.clock() < 0); assert.deepEqual(g.kinds, ['qualify', 'qualify']); assert.equal(g.results.length, 0);
   N.send({ t: 'stop' }); await soon(); assert.equal(g.race.opt.mode, 'race'); N.send({ t: 'stop' }); await soon(); assert.equal(g.results.length, 1);
 });

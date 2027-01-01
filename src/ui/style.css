@@ -29,8 +29,9 @@ button { cursor: pointer; border: 0; background: none; }
 #tower .row { display: grid; grid-template-columns: 1.9em 3.1em 1fr; align-items: center; height: 1.62em; padding-right: .7em; }
 #tower .row b { text-align: center; color: var(--dim); font-weight: 600; }
 #tower .row span { font-weight: 700; font-size: 1.12em; }
-#tower .row i { font-style: normal; text-align: right; color: var(--dim); }
-#tower .row.me { background: var(--hot); color: #160a02; } #tower .row.me b, #tower .row.me i { color: #2c1403; }
+#tower .row i { font-style: normal; text-align: right; color: var(--dim); white-space: nowrap; }
+#tower .row em { display: none; font-style: normal; font-weight: 700; text-align: right; color: var(--bad); } #tower.pens .row { grid-template-columns: 1.9em 3em 1fr 2.5em; padding-right: .6em; } #tower.pens .row em { display: block; }
+#tower .row.me { background: var(--hot); color: #160a02; } #tower .row.me b, #tower .row.me i { color: #2c1403; } #tower .row.me em { color: #160a02; }
 #timing { right: 1.4em; top: 1.4em; width: 14.5em; padding: .7em .9em .8em; }
 #timing .big { display: flex; justify-content: space-between; align-items: baseline; font-weight: 700; font-size: 1.35em; }
 #lap-now { font-size: 2.5em; font-weight: 700; line-height: 1.1; } #lap-now.void { color: var(--bad); text-decoration: line-through; text-decoration-thickness: .06em; }
