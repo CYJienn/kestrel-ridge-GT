@@ -42,11 +42,15 @@ const PAINT = /* glsl */ `
     float fade = 1. - smoothstep(.25, .9, max(fwidth(q.x), fwidth(q.y))), t = step(2., mod(floor(q.x) + floor(q.y), 4.)), r = sin((t > .5 ? fract(q.x) : fract(q.y)) * 3.1416);
     cRough = mix(.4, mix(.34, .52, t), fade); cMetal = .25; return vec3(mix(.017, mix(.01, .03, t) * (.6 + .5 * r), fade));
   }
+  /** The walls of a honeycomb: 1 on a wall, 0 in a hole. */
+  float comb(vec2 h){ vec2 r = vec2(1., 1.7320508), a = mod(h, r) - r * .5, b = mod(h - r * .5, r) - r * .5, c = abs(dot(a, a) < dot(b, b) ? a : b); return mix(.35, smoothstep(.4, .45, max(dot(c, normalize(r)), c.x)), 1. - smoothstep(.2, .7, fwidth(h.x))); }
   vec3 paint(){
     vec3 p = vL + vec3(0., ${G.toFixed(3)}, 0.); float ax = abs(p.x), tag = floor(vP.x + .5);
     cRough = vP.y; cMetal = vP.z; cCoat = vP.w; vec3 col = vC.rgb;
     if (uCock > .5 && tag == 10.) discard;
-    if (tag == 3.) { cGlow = vec3(.75, .87, 1.) * (2.6 + 9. * uHead); return vec3(.02); }
+    if (tag == 3.) { // a row of LED lenses behind clear plastic, each with a bright heart
+      vec2 q = vec2(ax * 26., (p.y - .045 * sin(ax * 9.)) * 34.), c = fract(q) - .5; float fd = 1. - smoothstep(.12, .5, max(fwidth(q.x), fwidth(q.y))), cell = smoothstep(.47, .4, max(abs(c.x), abs(c.y))), heart = exp(-dot(c, c) * 16.);
+      cRough = .12; cGlow = vec3(.75, .87, 1.) * mix(1., cell * (.28 + 1.9 * heart), fd) * (2.6 + 9. * uHead); return vec3(.03); }
     if (tag == 4.) { cGlow = vec3(1., .006, .004) * (.5 + 2.1 * uBrake); return vec3(.05, .002, .002); }
     if (tag == 5.) { cGlow = vec3(.5, .16, 0.) * .25; return vec3(.03, .012, 0.); }
     if (tag == 6.) { cRough = .95; cSpec = .4; vec2 w = p.zy * 420.; float f = 1. - smoothstep(.3, .9, max(fwidth(w.x), fwidth(w.y))); return vec3(.011) * (1. + f * .5 * sin(w.x) * sin(w.y)); }
@@ -77,16 +81,22 @@ const PAINT = /* glsl */ `
     if (p.z < -1.86 && vNL.z < -.3) {
       float v = rect(vec2(ax, p.y), vec2(-.1, .5), vec2(.8 - (p.y - .5) * .2, .715));
       if (v > .01) {
-        vec2 h = p.xy * 46., r = vec2(1., 1.7320508), a = mod(h, r) - r * .5, b = mod(h - r * .5, r) - r * .5, c = dot(a, a) < dot(b, b) ? a : b; c = abs(c);
-        float e = max(dot(c, normalize(r)), c.x), fd = 1. - smoothstep(.2, .7, fwidth(h.x)), wall = mix(.35, smoothstep(.4, .45, e), fd);
+        float wall = comb(p.xy * 46.);
         col = mix(col, vec3(.004 + .02 * wall), v); cRough = mix(cRough, .55, v); cMetal *= 1. - v; cCoat *= 1. - v; cFlake *= 1. - v;
         float bar = rect(vec2(ax, p.y), vec2(.42, .655), vec2(.735, .685)) + rect(vec2(ax, p.y), vec2(.7, .54), vec2(.735, .655));
         cGlow = min(bar, 1.) * vec3(1., .006, .004) * (.45 + 2.3 * uBrake); col = mix(col, vec3(.12, .003, .003), min(bar, 1.));
         float rain = rect(vec2(ax, p.y), vec2(-.1, .545), vec2(.05, .6)); cGlow += rain * mix(vec3(.45, .01, .01), vec3(3.), uRev);
       }
     }
+    // Nose: an air intake with a mesh on each side, and a narrow one between the lamps
+    if (p.z > 1.7 && vNL.z > .25) {
+      float y = p.y - .02 * ax, l = .36 + (y - .2) * .55, v = rect(vec2(ax, y), vec2(l, .205), vec2(.79 + (y - .2) * .2, .375)), lip = rect(vec2(ax, y), vec2(l - .014, .191), vec2(.804 + (y - .2) * .2, .389)) - v;
+      float mid = rect(vec2(ax, y), vec2(-.1, .25), vec2(.27 - (.33 - y) * .5, .33)); v = max(v, mid); lip = max(lip, rect(vec2(ax, y), vec2(-.1, .24), vec2(.28 - (.33 - y) * .5, .34)) - mid);
+      if (v + lip > .01) { float wall = comb(p.xy * 40.), deep = smoothstep(.375, .24, y); col = mix(col, vec3(.003) + vec3(.022) * wall * (.5 + .5 * deep), v); col = mix(col, vec3(.012), max(lip, 0.)); float k = max(v, lip); cRough = mix(cRough, .5, k); cMetal *= 1. - k; cCoat *= 1. - v; cFlake *= 1. - k; }
+    }
     cMetal *= 1. - ink; cFlake *= 1. - ink;
-    float dirt = uDirt * smoothstep(.62, .1, p.y) * .5; col = mix(col, vec3(.09, .08, .065), dirt); cRough = mix(cRough, .8, dirt);
+    // Brake and rubber dust gathers behind the wheels and along the sills.
+    float arch = exp(-pow((p.z - 1.02) * 3.4, 2.)) + exp(-pow((p.z + 1.62) * 3.4, 2.)), dirt = max(uDirt * smoothstep(.62, .1, p.y) * .5, (.1 + .3 * min(arch, 1.)) * smoothstep(.5, .12, p.y) * smoothstep(.6, .85, ax) * (.6 + .4 * sin(p.z * 31. + sin(p.y * 47.) * 1.7))); col = mix(col, vec3(.09, .08, .065), dirt); cRough = mix(cRough, .8, dirt);
     return col;
   }`;
 
@@ -142,7 +152,10 @@ export class CarFleet {
           // Flakes tilt the base coat's normal at random; the lacquer above stays smooth.
           .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
             if (cFlake > .01) { vec3 q = vL * 620.; float fd = 1. - smoothstep(.4, 1.6, length(fwidth(q))); vec3 c = floor(q), h = fract(sin(vec3(dot(c, vec3(127.1, 311.7, 74.7)), dot(c, vec3(269.5, 183.3, 246.1)), dot(c, vec3(113.5, 271.9, 124.6)))) * 43758.5453) - .5; normal = normalize(normal + h * .2 * fd * cFlake); }`)
-          .replace('#include <clearcoat_normal_fragment_begin>', '#include <clearcoat_normal_fragment_begin>\nif (cCoat > .5) { vec3 bd = beads(vL); clearcoatNormal = normalize(clearcoatNormal + (viewMatrix * vec4(mat3(uTurn) * bd, 0.)).xyz); }')
+          .replace('#include <clearcoat_normal_fragment_begin>', `#include <clearcoat_normal_fragment_begin>
+            if (cCoat > .5) { vec3 bd = beads(vL); clearcoatNormal = normalize(clearcoatNormal + (viewMatrix * vec4(mat3(uTurn) * bd, 0.)).xyz);
+            // Lacquer is never quite flat: reflections swim a little, as on a real car.
+            vec3 op = vL * 95.; float of = 1. - smoothstep(.12, .5, length(fwidth(op))); if (of > 0. && cFlake > .01) clearcoatNormal = normalize(clearcoatNormal + of * .0042 * vec3(sin(op.x + sin(op.z * 1.3)) + sin(op.y * 1.7 + op.z), sin(op.z * 1.1 + sin(op.x * .9)) + sin(op.y * 1.4 - op.x), sin(op.y + op.x * .7))); }`)
           .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += cGlow;')
           .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\nmaterial.clearcoat *= cCoat; material.specularColor *= cSpec; material.specularF90 *= cSpec;')
           .replace('#include <opaque_fragment>', `{ // Fresnel rim: grazing surfaces pick up the sky, and the sun when it is behind the car.
@@ -153,7 +166,7 @@ export class CarFleet {
           }
           outgoingLight = min((outgoingLight - totalEmissiveRadiance) * mix(vC.a, 1., uCock * .55), vec3(4.)) + totalEmissiveRadiance;\n#include <opaque_fragment>`);
       };
-      m.customProgramCacheKey = () => 'gt-paint-6';
+      m.customProgramCacheKey = () => 'gt-paint-9';
       const gl = own(new THREE.MeshPhysicalMaterial({ color: 0x04070a, roughness: 0.015, metalness: 0, transparent: true, opacity: 0.34, depthWrite: false, specularIntensity: 1, ior: 1.52 }));
       gl.onBeforeCompile = (s) => {
         s.uniforms.uNum = u.uNum; s.uniforms.uC = u.uC;

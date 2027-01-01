@@ -1,42 +1,49 @@
 import * as THREE from 'three';
-import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 
 export const TIMES = {
-  midday: { label: 'Midday', az: 2.35, el: 0.82, sun: [1, 0.95, 0.86], power: 4.6, zenith: [0.06, 0.19, 0.52], horizon: [0.4, 0.56, 0.74], cloud: 0.46, cloudCol: [1, 1, 1], photo: true, env: 0.62, fog: 0.00017, exposure: 0.84, soft: 0.024 },
-  golden: { label: 'Golden hour', az: 2.15, el: 0.2, sun: [1, 0.64, 0.33], power: 4.0, zenith: [0.1, 0.19, 0.42], horizon: [0.9, 0.58, 0.34], cloud: 0.4, cloudCol: [1, 0.8, 0.66], env: 0.6, fog: 0.00024, exposure: 0.98, soft: 0.03 },
+  midday: { label: 'Midday', az: 2.35, el: 0.82, sun: [1, 0.95, 0.86], power: 4.6, zenith: [0.06, 0.19, 0.52], horizon: [0.4, 0.56, 0.74], cloud: 0.46, cloudCol: [1, 1, 1], env: 0.62, fog: 0.00026, exposure: 0.84, soft: 0.024 },
+  golden: { label: 'Golden hour', az: 2.15, el: 0.15, sun: [1, 0.62, 0.32], power: 4.6, zenith: [0.1, 0.19, 0.42], horizon: [0.9, 0.58, 0.34], cloud: 0.4, cloudCol: [1, 0.8, 0.66], env: 0.72, fog: 0.00034, exposure: 1.02, soft: 0.03, warm: [1.1, 0.985, 0.84] },
   overcast: { label: 'Overcast', az: 1.9, el: 0.75, sun: [0.9, 0.95, 1], power: 0.85, zenith: [0.33, 0.38, 0.44], horizon: [0.56, 0.6, 0.64], cloud: 0.95, cloudCol: [0.72, 0.76, 0.8], env: 1.0, fog: 0.0005, exposure: 0.86, soft: 0.11 },
   // Only for a map that is always raced at night. The light comes from lamps high above the road, and the glow of the city lies on the clouds.
   night: { label: 'Night', az: 2.6, el: 1.12, sun: [0.93, 0.97, 1], power: 4.6, zenith: [0.0035, 0.005, 0.013], horizon: [0.034, 0.028, 0.042], cloud: 0.5, cloudCol: [0.06, 0.05, 0.062], night: 1, env: 1.15, fog: 0.0019, exposure: 1, soft: 0.013 },
 };
 
-// The photographed sky (Poly Haven, CC0) is turned so its sun matches the light in the scene.
-const PHOTO_SUN = 0.595, PHOTO_GAIN = 1;
-export async function loadPhotoSky(url = `${import.meta.env.BASE_URL}sky/day.hdr`) {
-  const t = await new HDRLoader().loadAsync(url); t.wrapS = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.generateMipmaps = false;
-  const { data, width: w, height: h } = t.image, half = t.type === THREE.HalfFloatType, get = (i) => (half ? THREE.DataUtils.fromHalfFloat(data[i]) : data[i]), row = (v) => { const c = [0, 0, 0]; let n = 0; for (let x = 0; x < w; x += 4, n++) for (let k = 0; k < 3; k++) c[k] += Math.min(4, get(((v * h | 0) * w + x) * 4 + k)); return c.map((q) => q / n); };
-  t.userData.horizon = row(0.485); t.userData.zenith = row(0.1); return t;
+/**
+ * Photographed skies (Poly Haven, CC0), packed by tools/skies.py. `sun` is where the sun stands in the picture and `low` how high it
+ * stands there compared to the light in the scene: near the horizon the picture is stretched by that much. `gain` is its brightness.
+ */
+const SKIES = {
+  midday: { sun: 0.5952, low: 1, gain: 1, horizon: [0.438, 0.47, 0.57], zenith: [0.413, 0.465, 0.633] },
+  golden: { sun: 0.7026, low: 0.55, gain: 0.92, horizon: [0.86, 0.72, 0.62], zenith: [0.245, 0.38, 0.637] },
+  overcast: { sun: -0.2086, low: 1, gain: 0.4, horizon: [0.789, 0.738, 0.685], zenith: [1.764, 1.746, 1.761] },
+};
+const loaded = new Map();
+/** Which photograph belongs to this time and weather: rain falls from a gray sky at any time of the day. */
+export const skyFor = (time, rain) => (time === 'night' ? null : rain ? 'overcast' : SKIES[time] ? time : 'midday');
+export async function loadSky(kind, small = false) {
+  if (!kind) return null; const key = `${kind}${small ? '-small' : ''}`; if (!loaded.has(key)) loaded.set(key, new THREE.TextureLoader().loadAsync(`${import.meta.env.BASE_URL}sky/${key}.webp`).then((t) => { t.wrapS = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.generateMipmaps = false; t.userData = { ...SKIES[kind], kind }; return t; }).catch((e) => { loaded.delete(key); throw e; })); return loaded.get(key);
 }
 
 export function createSky(renderer, scene, time, noise, photo = null, rain = 0, haze = [1, 1, 1]) {
-  const P = { ...(TIMES[time] ?? TIMES.midday) }; if (rain) { P.power *= 1 - 0.2 * rain; P.fog += 0.00035 * rain; P.exposure *= 1 - 0.06 * rain; P.zenith = P.zenith.map((v, i) => v + ([0.3, 0.34, 0.38][i] - v) * 0.6 * rain); } if (!P.photo) photo = null; if (photo) P.horizon = photo.userData.horizon.map((v) => v * PHOTO_GAIN);
+  const P = { ...(TIMES[time] ?? TIMES.midday) }; const S = photo?.userData; if (rain) { if (S?.kind === 'overcast') { P.power = 1.5; P.sun = [0.95, 0.97, 1]; P.soft = 0.09; P.env = 0.95; P.exposure = 0.92; P.el = Math.max(P.el, 0.5); } else P.power *= 1 - 0.2 * rain; P.fog += 0.00035 * rain; P.exposure *= 1 - 0.06 * rain; P.zenith = P.zenith.map((v, i) => v + ([0.3, 0.34, 0.38][i] - v) * 0.6 * rain); } if (S) { P.horizon = S.horizon.map((v) => v * S.gain); P.zenith = S.zenith.map((v) => v * S.gain); }
   const dir = new THREE.Vector3(Math.sin(P.az) * Math.cos(P.el), Math.sin(P.el), Math.cos(P.az) * Math.cos(P.el)).normalize();
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
     uniforms: {
       uSun: { value: dir }, uSunCol: { value: new THREE.Vector3(...P.sun) }, uZen: { value: new THREE.Vector3(...P.zenith) }, uHor: { value: new THREE.Vector3(...P.horizon) },
-      uCloud: { value: P.cloud }, uCloudCol: { value: new THREE.Vector3(...P.cloudCol) }, uNoise: { value: noise }, uTime: { value: 0 }, uDisc: { value: 1 }, uGround: { value: 0 }, uPhoto: { value: photo }, uUse: { value: photo ? PHOTO_GAIN : 0 }, uRainy: { value: rain }, uTurn: { value: PHOTO_SUN - (Math.PI / 2 - P.az) }, uNight: { value: P.night ?? 0 },
+      uCloud: { value: P.cloud }, uCloudCol: { value: new THREE.Vector3(...P.cloudCol) }, uNoise: { value: noise }, uTime: { value: 0 }, uDisc: { value: 1 }, uGround: { value: 0 }, uPhoto: { value: photo }, uUse: { value: S?.gain ?? 0 }, uLow: { value: S?.low ?? 1 }, uRainy: { value: S?.kind === 'overcast' ? 0 : rain }, uTurn: { value: (S?.sun ?? 0) - (Math.PI / 2 - P.az) }, uNight: { value: P.night ?? 0 },
     },
     vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * mat4(mat3(modelViewMatrix)) * vec4(position, 1.); gl_Position = p.xyww; }',
     fragmentShader: `
-      varying vec3 vD; uniform vec3 uSun, uSunCol, uZen, uHor, uCloudCol; uniform float uCloud, uTime, uDisc, uGround, uUse, uTurn, uRainy, uNight; uniform sampler2D uNoise, uPhoto;
+      varying vec3 vD; uniform vec3 uSun, uSunCol, uZen, uHor, uCloudCol; uniform float uCloud, uTime, uDisc, uGround, uUse, uLow, uTurn, uRainy, uNight; uniform sampler2D uNoise, uPhoto;
       float fbm(vec2 p){ return texture2D(uNoise, p).g * .56 + texture2D(uNoise, p * 2.7 + .31).g * .28 + texture2D(uNoise, p * 7.3 + .7).g * .16; }
       void main(){
         vec3 d = normalize(vD);
         if (uUse > 0.) {
-          float e = max(d.y, .012); vec2 uv = vec2(fract((atan(d.z, d.x) + uTurn) / 6.2831853 + .5), asin(clamp(e, -1., 1.)) / 3.14159265 + .5);
-          vec3 q = min(textureLod(uPhoto, uv, 0.).rgb, vec3(uDisc > .5 ? 60. : 5.)) * uUse; q = mix(uHor, q, smoothstep(-.01, .06, d.y));
+          float e = asin(clamp(max(d.y, .012), -1., 1.)); e *= mix(uLow, 1., smoothstep(0., .9, e)); vec2 uv = vec2(fract((atan(d.z, d.x) + uTurn) / 6.2831853 + .5), (e / 3.14159265 + .02) / .52);
+          vec3 q = pow(textureLod(uPhoto, uv, 0.).rgb, vec3(2.2)); q = min(q / max(1. - q, .004) / .8, vec3(uDisc > .5 ? 60. : 5.)) * uUse; q = mix(uHor, q, smoothstep(-.01, .06, d.y));
           float ql = dot(q, vec3(.3, .55, .15)); q = mix(q, mix(vec3(ql), vec3(.46, .5, .54), .45) * vec3(.94, 1., 1.05), uRainy * .8 * (1. - smoothstep(2., 8., ql)));
-          if (uGround > .5) q = mix(q, vec3(.075, .085, .05), smoothstep(.02, -.05, d.y));
+          if (uGround > .5) q = mix(q, uHor * .16 + vec3(.012, .01, .004), smoothstep(.02, -.05, d.y));
           gl_FragColor = vec4(q, 1.); return;
         }
         float h = max(d.y, 0.), mu = max(dot(d, uSun), 0.);

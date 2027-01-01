@@ -1,5 +1,6 @@
 // What stands around the road besides trees, depending on the map: the sea, rocks, cacti, bushes, wind turbines and a city.
 import * as THREE from 'three';
+import { FRONTS, SURF, SURF_GLSL, lite, needFronts, weathered } from './surface.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng, fbm, clamp } from '../sim/math.js';
 import { WATER } from './water.js';
@@ -107,16 +108,35 @@ export function city(ground, group, share, night = false) {
     const clear = inside ? ground.clear(x, z) : 300, h = (night ? 11 : 9) + tall * 13 + clamp((clear - 40) / 200, 0, 1) * tall ** 3 * 85 + (pick > 0.93 && clear > 90 ? 45 : 0), y = (inside ? T.terrainHeight(x, z) : T.wildHeight(x, z).h) - 1.5;
     o.position.set(x, y + h / 2, z); o.rotation.set(0, yaw, 0); o.scale.set(w, h, d); o.updateMatrix(); list.push([o.matrix.clone(), new THREE.Color(paint[Math.floor(pick * paint.length)]).multiplyScalar(0.8 + tall * 0.3)]); if (inside) ground.take(x, z, 11);
   }
-  const m = std({ roughness: 0.8 }); m.onBeforeCompile = (s) => {
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vB, vF; varying float vId;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvec3 sz = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)); vB = (position + vec3(.5)) * sz; vF = normal; vId = fract(instanceMatrix[3].x * .137 + instanceMatrix[3].z * .071);');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vB, vF; varying float vId; float gGlass = 0.;')
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        if (abs(vF.y) < .5) { float u = abs(vF.x) > .5 ? vB.z : vB.x, bay = 2.3 + vId * 1.3, fl = 3.1 + fract(vId * 7.) * .6; vec2 q = vec2(u / bay, (vB.y - 1.5) / fl), f = fract(q), id = floor(q); float px = max(fwidth(q.x), fwidth(q.y)), k = 1. - smoothstep(.25, .9, px);
-          float full = step(.72, fract(vId * 3.7)), wx = mix(.22, .06, full), wy = mix(.26, .1, full), w = smoothstep(wx - .02 - px, wx + px, f.x) * smoothstep(wx - .02 - px, wx + px, 1. - f.x) * smoothstep(wy - .02 - px, wy + px, f.y) * smoothstep(.12 - px, .14 + px, 1. - f.y); w = mix((1. - 2. * wx) * (.86 - wy), w, k); w *= step(1., q.y + .02);
-          float r = fract(sin(dot(id, vec2(12.9898, 78.233)) + vId * 90.) * 43758.5); gGlass = w; diffuseColor.rgb = mix(diffuseColor.rgb * (.92 + .12 * step(.5, fract(q.y * .5))), mix(vec3(.02, .032, .042), vec3(.11, .12, .12), step(.8, r) * k), w); if (vB.y < 4.6) { float shop = smoothstep(.1, .14, f.x) * smoothstep(.1, .14, 1. - f.x) * step(1.9, vB.y) * step(vB.y, 4.1); diffuseColor.rgb = mix(diffuseColor.rgb * .8, vec3(.03, .036, .04), shop); gGlass = max(gGlass * 0., shop); } }
-        else diffuseColor.rgb = vec3(.2, .2, .195);`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, .1, gGlass);');
-    if (night) s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `if (abs(vF.y) < .5) { float nu = abs(vF.x) > .5 ? vB.z : vB.x, bay = 2.3 + vId * 1.3, fl = 3.1 + fract(vId * 7.) * .6; vec2 nq = vec2(nu / bay, (vB.y - 1.5) / fl), nid = floor(nq); float nr = fract(sin(dot(nid, vec2(39.346, 11.135)) + vId * 170.) * 43758.5), nk = 1. - smoothstep(.4, 1.3, max(fwidth(nq.x), fwidth(nq.y))), on = mix(.4, step(.6, nr), nk); vec3 lamp = mix(vec3(1., .72, .4), vec3(.62, .8, 1.), step(.6, fract(nr * 17.3 + vId * 3.))); totalEmissiveRadiance += lamp * gGlass * on * (vB.y < 4.6 ? 1.5 : .3 + .7 * fract(nr * 91.)) * .85; }`).replace('#include <lights_fragment_begin>', 'diffuseColor.rgb *= .2;\n#include <lights_fragment_begin>');
-  }; m.customProgramCacheKey = () => (night ? 'city-night' : 'city');
+  // Photographed fronts: each building gets one that suits its height, fitted to a whole number of windows. Every window is lit or dark by itself.
+  needFronts(); const m = std({ roughness: 0.8 }); m.defines = { ...m.defines, ...lite() }; m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, FRONTS, SURF);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vB, vF, vT, vSz; varying float vId;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvSz = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)); vB = (position + vec3(.5)) * vSz; vF = normal; vT = normalize(mat3(instanceMatrix) * (abs(normal.x) > .5 ? vec3(0., 0., 1.) : vec3(1., 0., 0.))); vId = fract(instanceMatrix[3].x * .137 + instanceMatrix[3].z * .071);');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vB, vF, vT, vSz; varying float vId; uniform highp sampler2DArray uFronts; ${SURF_GLSL} float gGlass = 0., gShop = 0.; vec2 gSlope = vec2(0.), gCell = vec2(0.), gIn = vec2(.5);
+      float hash(vec2 p){ return fract(sin(dot(p, vec2(39.346, 11.135)) + vId * 170.) * 43758.5); }
+      vec3 front(vec3 tint){
+        bool side = abs(vF.x) > .5; float u = side ? vB.z : vB.x, L = side ? vSz.z : vSz.x, r = fract(vId * 7.31); int t = vSz.y > 34. ? (r < .3 ? 4 : r < .55 ? 5 : r < .8 ? 3 : 2) : (r < .34 ? 0 : r < .6 ? 1 : r < .8 ? 2 : 3);
+        vec4 f = t == 0 ? vec4(3.5, 3.3, 6., 6.) : t == 1 ? vec4(3.3, 3.4, 6., 6.) : t == 2 ? vec4(1.9, 3.3, 16., 12.) : t == 3 ? vec4(1.7, 3.7, 14., 8.) : t == 4 ? vec4(1.5, 3.7, 16., 10.) : vec4(1.3, 1.9, 32., 24.); // width and height of a window in metres, and how many there are in the picture
+        float n = max(1., round(L / f.x)); vec2 c = vec2(u / L * n, (vB.y - 4.7) / f.y), o = t < 2 ? vec2(.5) : vec2(0.); gCell = floor(c); gIn = fract(c); vec2 q = (vec2(c.x, -c.y) + o) / f.zw; q.x += floor(vId * 5.) / f.z;
+        vec3 a = texture(uFronts, vec3(q, float(t * 2))).rgb, b = texture(uFronts, vec3(q, float(t * 2 + 1))).rgb; a = pow(a, vec3(2.2)); gGlass = b.z; gSlope = b.xy * 2. - 1.;
+        if (t == 0 || t == 2) a = mix(a * mix(vec3(1.), tint * 2.1, .7), a, gGlass); if (t == 3) a = mix(a * mix(vec3(.75), tint * 1.1, .55), a, gGlass);
+        if (vB.y < 4.6) { // shops and entrances behind large panes
+          float w = max(2., round(L / 5.2)), k = fract(u / L * w), e = fwidth(u / L * w) + .01, in1 = smoothstep(.05, .05 + e, k) * smoothstep(.05, .05 + e, 1. - k) * smoothstep(1.85, 1.95, vB.y) * (1. - smoothstep(4., 4.08, vB.y)); gCell = vec2(floor(u / L * w), -9.); gIn = vec2(k, (vB.y - 1.9) / 2.1); gShop = gGlass = in1; gSlope = vec2(0.); a = mix(tint * .55 * surf1(vec2(u, -vB.y) / 3., 12.), vec3(.03, .036, .04), in1);
+        }
+        #ifdef LITE
+        return a;
+        #endif
+        vec3 st = surf1(vec2(u / 9., -vB.y / 31.) + vId, 10.); return a * mix(mix(vec3(.72), vec3(1.05), st), vec3(1.), gGlass);
+      }`)
+      .replace('#include <color_fragment>', '#include <color_fragment>\nif (abs(vF.y) < .5) diffuseColor.rgb = front(diffuseColor.rgb); else diffuseColor.rgb = vec3(.2, .2, .195) * surf1(vB.xz / 3., 2.);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness, .07, gGlass);').replace('#include <metalnessmap_fragment>', 'float metalnessFactor = gGlass * .45; diffuseColor.rgb *= 1. + .9 * gGlass;')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n#ifndef LITE\nif (abs(vF.y) < .5) normal = normalize(normal + (viewMatrix * vec4((vT * gSlope.x + vec3(0., gSlope.y, 0.)) * .9 * (1. - .7 * gGlass), 0.)).xyz);\n#endif');
+    if (night) s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `if (abs(vF.y) < .5) { float far = smoothstep(.35, 1., max(fwidth(gIn.x), fwidth(gIn.y))), n = hash(gCell), home = hash(vec2(gCell.y, 3.)), on = mix(step(.58 - .2 * home, n), .45, far), cosy = step(.45, fract(vId * 5.7 + n * .5)); vec3 lamp = mix(vec3(.66, .84, 1.), vec3(1., .66, .33), cosy);
+        float room = .35 + .65 * smoothstep(0., .9, gIn.y), blind = fract(n * 91.7) > .6 ? step(gIn.y, .35 + .6 * fract(n * 37.1)) : 1.; totalEmissiveRadiance += gGlass * (gShop > .5 ? vec3(1., .8, .56) * (1. + .9 * hash(gCell + 7.)) * (.45 + .55 * smoothstep(0., 1., gIn.y)) : lamp * on * (.18 + .95 * fract(n * 53.)) * room * mix(.35, 1., blind)) * .95; }`).replace('#include <lights_fragment_begin>', 'diffuseColor.rgb *= .24;\n#include <lights_fragment_begin>');
+  }; m.customProgramCacheKey = () => (night ? 'city-night-2' : 'city-2');
+  // Lift houses and machines on the roofs
+  const top = []; for (const [q] of list) { const e = q.elements, h = Math.hypot(e[4], e[5], e[6]), w = Math.hypot(e[0], e[2]), d = Math.hypot(e[8], e[10]); for (let k = R() < 0.75 ? 1 + ((R() * 3) | 0) : 0; k > 0; k--) { const u = (R() - 0.5) * 0.6, v = (R() - 0.5) * 0.6, hh = 1.4 + R() * 2.6; o.position.set(e[12] + e[0] * u + e[8] * v, e[13] + h / 2 + hh / 2, e[14] + e[2] * u + e[10] * v); o.scale.set(w * (0.1 + R() * 0.24), hh, d * (0.1 + R() * 0.24)); o.updateMatrix(); top.push(o.matrix.clone()); } }
+  const up = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), weathered(std({ color: night ? 0x3b3d40 : 0x9a9c9b, roughness: 0.85 }), { size: 4 }), top.length); top.forEach((q, i) => up.setMatrixAt(i, q)); up.frustumCulled = false; up.receiveShadow = true; group.add(up);
   const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), m, list.length); list.forEach(([q, c], i) => { mesh.setMatrixAt(i, q); mesh.setColorAt(i, c); }); mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true; group.add(mesh);
 }

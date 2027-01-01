@@ -5,11 +5,12 @@ import * as TX from './textures.js';
 import { buildRibbon, buildTerrain } from './ground.js';
 import { THIN } from './shadows.js';
 import { lookOf } from './themes.js';
+import { weathered, needFronts, KIND } from './surface.js';
 import { festive } from './festive.js';
 import { marina } from './marina.js';
 import { sepang } from './sepang.js';
 import { flagTexture } from './flags.js';
-import { CROWD, shadowed, grandstand, pitBuilding, tower, marshalPost, mast, truck } from './venue.js';
+import { CROWD, follow, shadowed, grandstand, pitBuilding, tower, marshalPost, mast, truck } from './venue.js';
 import { Ground, sea, rocks, cacti, shrubs, turbines, city } from './scenery.js';
 
 const mod = (a, n) => ((a % n) + n) % n;
@@ -49,11 +50,10 @@ function place(obj, track, s, d, yaw = 0) {
 function barriers(track, group) {
   const T = track, lin = (i) => T.linS(i * T.ds);
   const [from, to] = T.def.straight, P = T.def.pit, street = !!T.def.street, straight = (i) => lin(i) > from && lin(i) < to;
-  const steel = std({ color: 0xaab0b4, metalness: 0.75, roughness: 0.42, side: THREE.DoubleSide });
-  const concrete = std({ color: 0xb9b8b2, roughness: 0.9, side: THREE.DoubleSide });
+  const steel = weathered(std({ color: 0xaab0b4, metalness: 0.75, roughness: 0.42, side: THREE.DoubleSide }), { size: 3, amount: 0.9, bump: 0.15, streaks: 0.3 });
+  const concrete = weathered(std({ color: 0xc4c2bb, roughness: 0.88, side: THREE.DoubleSide }), { size: 2.6, amount: 1, bump: 0.9, streaks: 0.9, wall: true });
   const tires = std({ map: TX.tireWallTexture(), roughness: 0.85, side: THREE.DoubleSide });
-  const fence = std({ map: TX.fenceTexture(), transparent: false, alphaTest: 0.28, metalness: 0.4, roughness: 0.6, side: THREE.DoubleSide });
-  fence.alphaToCoverage = true;
+  const fence = std({ map: TX.fenceTexture(), transparent: true, depthWrite: false, metalness: 0.4, roughness: 0.6, side: THREE.DoubleSide });
   const W = [[0, 0.28], [-0.07, 0.36], [0, 0.45], [0, 0.5], [-0.07, 0.59], [0, 0.68]].map(([o, u]) => [o, u + 0.1]);
   const postM = [], dummy = new THREE.Object3D(), fpost = [];
   for (const side of [1, -1]) {
@@ -112,12 +112,18 @@ function zones(T) {
 
 function structures(track, group, ground, share) {
   const T = track, out = { stands: [], bangs: [] }, brake = zones(T), P = T.def.pit, [from, to] = T.def.straight, tex = TX.boardTexture();
-  const grey = std({ color: 0x8f959a, roughness: 0.7 }), dark = std({ color: 0x25292d, roughness: 0.6 }), white = std({ color: 0xe3e2dc, roughness: 0.6 });
+  const grey = weathered(std({ color: 0x8f959a, roughness: 0.7 })), dark = std({ color: 0x25292d, roughness: 0.6 }), white = weathered(std({ color: 0xe3e2dc, roughness: 0.6 }), { amount: 0.6 });
   const metal = std({ color: 0x8b9196, metalness: 0.7, roughness: 0.4 });
 
   // Pit building and race control
   const V = { ...T.def.venue }; if (V.sign) V.sign = { ...V.sign, flag: flagTexture(V.sign.flag) }; const night = !!T.def.night, accent = V.accent ?? 0xb3261e, len = P.laneTo - P.laneFrom - (V.cut ?? 125), mid = (T.pit.laneFrom + T.pit.laneTo) / 2 + (V.shift ?? 20), D = -(T.pit.offset + 12.2);
-  const pb = pitBuilding({ len, decks: V.decks ?? 1, accent, night }); place(pb, T, mid, D, 0); group.add(pb); out.pits = { s: mid, d: D, len, top: pb.userData.top };
+  const pb = pitBuilding({ len, decks: V.decks ?? 1, accent, night }); place(pb, T, mid, D, 0); pb.updateMatrixWorld(true); {
+    // The straight is not level. The building stands a little above the highest ground near each place.
+    const N = Math.ceil(len / 10) + 2, v = new THREE.Vector3(), raw = [], z = (k) => (k / N - 0.5) * (len + 6); for (let k = 0; k <= N; k++) { let m = -9; for (const x of [-13, -9, -5, -1]) { v.set(x, 0, z(k)).applyMatrix4(pb.matrixWorld); m = Math.max(m, T.terrainHeight(v.x, v.z) - pb.position.y); } raw.push(m); }
+    const at = (k) => raw[Math.max(0, Math.min(N, k))], top = raw.map((_, k) => Math.max(at(k - 1), at(k), at(k + 1))), sm = top.map((_, k) => { let s = 0; for (let j = -2; j <= 2; j++) s += top[Math.max(0, Math.min(N, k + j))]; return s / 5 + 0.02; });
+    follow(pb, (q) => { const f = Math.max(0, Math.min(N - 1e-4, (q / (len + 6) + 0.5) * N)), i = Math.floor(f); return sm[i] + (sm[i + 1] - sm[i]) * (f - i); });
+  }
+  group.add(pb); out.pits = { s: mid, d: D, len, top: pb.userData.top };
   group.add(place(tower({ night, accent }), T, V.tower ?? 8, D - 7 - (V.decks > 1 ? 14 : 0)));
 
   // Grandstands
@@ -180,7 +186,7 @@ function structures(track, group, ground, share) {
       group.add(place(g, T, i * T.ds, side * (T.hw[i] + 3.1)));
     }
   }
-  const many = (g, m, list) => { if (!list.length) return null; const q = new THREE.InstancedMesh(g, m, list.length); list.forEach((x, k) => q.setMatrixAt(k, x)); q.frustumCulled = false; group.add(shadowed(q)); return q; }, spot = new THREE.Object3D(), at = (s, d, yaw = 0) => { place(spot, T, s, d, yaw); spot.updateMatrix(); return spot.matrix.clone(); }, paint = std({ vertexColors: true, roughness: 0.6 }), posts = [], masts = [];
+  const many = (g, m, list) => { if (!list.length) return null; const q = new THREE.InstancedMesh(g, m, list.length); list.forEach((x, k) => q.setMatrixAt(k, x)); q.frustumCulled = false; group.add(shadowed(q)); return q; }, spot = new THREE.Object3D(), at = (s, d, yaw = 0) => { place(spot, T, s, d, yaw); spot.updateMatrix(); return spot.matrix.clone(); }, paint = weathered(std({ vertexColors: true, roughness: 0.6 }), { size: 2.5, amount: 0.45, bump: 0.15, streaks: 0.35 }), posts = [], masts = [];
   for (let s = 180; s < T.L; s += 330) {
     const i = Math.floor(s / T.ds) % T.n, side = T.barL[i] > T.barR[i] ? -1 : 1, d = side * ((side > 0 ? T.barL[i] : T.barR[i]) + 4), c = T.worldAt(s, d); if ((side < 0 && T.pitOn[i]) || ground.taken.some(([x, z, r]) => (x - c.x) ** 2 + (z - c.z) ** 2 < r * r)) continue;
     posts.push(at(s, d, side > 0 ? 0 : Math.PI));
@@ -248,7 +254,7 @@ function treeKinds() {
 
 // Real foliage is far duller than it looks: pull the greens towards olive.
 const TONE = { needle: [0.8, [0.86, 0.92, 0.6]], leaf: [0.66, [0.8, 0.72, 0.56]], palm: [0.8, [0.85, 0.9, 0.55]], blossom: [0.95, [1, 0.84, 0.92]], autumn: [0.86, [1, 0.86, 0.7]] };
-const GAIN = { needle: [1.55, 2.7], leaf: [1.15, 2.1], palm: [1.15, 1.9] }; // near and far
+const GAIN = { needle: [1.7, 2.9], leaf: [1.3, 2.2], palm: [1.2, 2.0] }; // near and far
 const LEAF = (kind, gain = 1, snow = false) => `diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(.3, .6, .1))), diffuseColor.rgb, ${TONE[kind][0].toFixed(2)}) * vec3(${TONE[kind][1].map((v) => (v * gain).toFixed(3))});${snow ? ' diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.42, .47, .55), .72 * smoothstep(.25, .85, dot(normalize(vNormal), (viewMatrix * vec4(0., 1., 0., 0.)).xyz)));' : ''}`;
 
 /** Small pictures of thin things fade away. This keeps as much of them as there is up close. */
@@ -257,7 +263,7 @@ const MASS = '{ vec2 mq = vMapUv * vec2(textureSize(map, 0)); diffuseColor.a *= 
 function forest(renderer, track, terrain, group, quality, mirror, ground, look) {
   const T = track.terrain, R = rng(2024), kinds = treeKinds(), dens = { low: 0.35, medium: 0.7, high: 1 }[quality] ?? 1, { mix, dense, snow = false, leaf } = look.trees, leaves = [leaf].flat(), hue = (i) => (i < 2 ? leaves[i % leaves.length] : '') || ''; // other leaf colors for the round and the tall trees
   const mapOf = (K, i) => (K.type === 'leaf' ? TX.leafTexture(hue(i)) : K.type === 'needle' ? TX.needleTexture() : TX.palmTexture()), tone = (K, i) => (K.type === 'leaf' && hue(i) ? hue(i) : K.type), all = mix[0] + mix[1] + mix[2] + mix[3], first = track.def.theme === 'forest';
-  const bark = std({ color: 0x4b3f33, roughness: 1 });
+  const bark = weathered(std({ color: 0x5a4c3e, roughness: 1 }), { kind: KIND.rock, size: 1.3, amount: 1, bump: 1.2, streaks: 0.6 });
   const lists = kinds.map(() => []), farLists = kinds.map(() => []);
   const dummy = new THREE.Object3D();
   const add = (list, x, y, z, s) => { dummy.position.set(x, y, z); dummy.rotation.set(0, R() * 6.28, 0); dummy.scale.set(s, s * (0.88 + R() * 0.3), s); dummy.updateMatrix(); list.push([dummy.matrix.clone(), leaf ? new THREE.Color().setHSL(0.06 + R() * 0.09, 0.12 + R() * 0.24, 0.62 + R() * 0.3) : new THREE.Color().setHSL(0.17 + R() * 0.13, 0.12 + R() * 0.24, 0.55 + R() * 0.34)]); };
@@ -342,7 +348,7 @@ function verge(track, group, quality, tint) {
 /** The lights of the city on the water: one picture all around from the middle of the bay, blurred the way small waves do. */
 function mirrorCity(renderer, scene, what, water) {
   const rt = new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType }), cam = new THREE.CubeCamera(1, 4000, rt), S = new THREE.Scene(), home = what.parent; cam.position.set(40, 4, 330); S.background = new THREE.Color(0.012, 0.012, 0.02); S.add(what, cam); const tm = renderer.toneMapping; renderer.toneMapping = THREE.NoToneMapping; cam.update(renderer, S); renderer.toneMapping = tm; home.add(what);
-  const pm = new THREE.PMREMGenerator(renderer), env = pm.fromCubemap(rt.texture); pm.dispose(); rt.dispose(); water.material.envMap = env.texture; water.material.envMapIntensity = 1.35; water.material.userData.own.push(env);
+  const pm = new THREE.PMREMGenerator(renderer), env = pm.fromCubemap(rt.texture); pm.dispose(); rt.dispose(); if (water.material.envMap) { const was = water.material.userData.own.find((q) => q.texture === water.material.envMap); was?.dispose(); } water.material.envMap = env.texture; water.material.envMapIntensity = 1.35; water.material.userData.own.push(env);
 }
 
 export function buildWorld(renderer, scene, track, noise, quality) {
@@ -352,7 +358,7 @@ export function buildWorld(renderer, scene, track, noise, quality) {
   barriers(track, group);
   const out = structures(track, group, ground, { low: 0.45, medium: 0.8, high: 1 }[quality] ?? 1); let turn = null;
   out.mirror = { hide: [], show: [] };
-  const water = track.def.sea ? sea(track, group, noise, track.def.theme) : null, bay = track.def.theme === 'marina' ? marina(track, ground, group, out) : null; if (bay) mirrorCity(renderer, scene, bay.mirror, water); if (track.def.theme === 'sepang') sepang(track, ground, group, out);
+  const water = track.def.sea ? sea(track, group, noise, track.def.theme) : null, bay = track.def.theme === 'marina' ? marina(track, ground, group, out) : null; if (bay) { mirrorCity(renderer, scene, bay.mirror, water); needFronts().then(() => group.parent && mirrorCity(renderer, scene, bay.mirror, water)); } if (track.def.theme === 'sepang') sepang(track, ground, group, out);
   if (look.city) city(ground, group, share, !!track.def.night); if (look.turbines) turn = turbines(ground, group, look.turbines); if (look.fest) turn = festive(track, ground, group, (p) => out.bangs.push(p));
   if (look.rocks) rocks(ground, group, look.rocks, share); if (look.cactus) cacti(ground, group, look.cactus * share);
   const bush = forest(renderer, track, terrain, group, quality, out.mirror, ground, look); if (look.shrubs) shrubs(ground, group, Math.round(look.shrubs * share), bush, track.def.theme);

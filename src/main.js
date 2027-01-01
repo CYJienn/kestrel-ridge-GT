@@ -9,8 +9,10 @@ import { circuitById, CIRCUITS } from './sim/circuit.js';
 import { Race, DT, LIMITS, LIMITS_PENALTY, RESETS, RESET_PENALTY } from './sim/race.js';
 import { clamp } from './sim/math.js';
 import { loadPictures, noiseTexture } from './render/textures.js';
-import { createSky, loadPhotoSky } from './render/sky.js';
+import { createSky, loadSky, skyFor } from './render/sky.js';
+import { loadSurfaces } from './render/surface.js';
 import { buildWorld } from './render/world.js';
+import { CLOUDS } from './render/ground.js';
 import { CROWD } from './render/venue.js';
 import { lookOf } from './render/themes.js';
 import { Podium } from './render/podium.js';
@@ -22,6 +24,7 @@ import { bakeMaps } from './render/maps.js';
 import { installSoftShadows } from './render/shadows.js';
 import { WATER, RoadMirror, Rain } from './render/water.js';
 import { Flames } from './render/fire.js';
+import { Shade } from './render/ao.js';
 import { Effects } from './render/effects.js';
 import { RearView } from './render/rearview.js';
 import { CameraRig, VIEWS } from './render/cameras.js';
@@ -44,13 +47,13 @@ const AWAY = ['Your car', 'Results', 'Controls', 'Maps', 'Final standings'];
 const WET = { dry: 0, damp: 0.5, wet: 1, rain: 0.8 }, RAIN = { rain: 0.7 };
 // Runs on linear HDR light, just before the ACES filmic curve in OutputPass.
 const GRADE = {
-  uniforms: { tDiffuse: { value: null }, uBlur: { value: 0 }, uTime: { value: 0 }, uC: { value: new THREE.Vector2(0.5, 0.55) } },
+  uniforms: { tDiffuse: { value: null }, uBlur: { value: 0 }, uTime: { value: 0 }, uC: { value: new THREE.Vector2(0.5, 0.55) }, uWarm: { value: new THREE.Vector3(1, 1, 1) } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-  fragmentShader: `varying vec2 vUv; uniform sampler2D tDiffuse; uniform float uBlur, uTime; uniform vec2 uC;
+  fragmentShader: `varying vec2 vUv; uniform sampler2D tDiffuse; uniform float uBlur, uTime; uniform vec2 uC; uniform vec3 uWarm;
     void main(){ vec2 d = vUv - uC; float r = length(d * vec2(1., .85)), k = uBlur * smoothstep(.2, .75, r); vec3 c = texture2D(tDiffuse, vUv).rgb;
       if (k > .001) { for (int i = 1; i < 8; i++) c += texture2D(tDiffuse, vUv - d * k * float(i) / 7.).rgb; c /= 8.; }
       // Filmic contrast around mid grey in stops, cool shadows and warm highlights.
-      c = max(c, vec3(1e-5)); float l = dot(c, vec3(.2126, .7152, .0722)); c = max(mix(vec3(l), c, 1.09), vec3(1e-5)); c = .18 * pow(c / .18, vec3(1.07)); c *= mix(vec3(.955, 1., 1.06), vec3(1.025, 1., .965), smoothstep(.02, .7, l));
+      c = max(c * uWarm, vec3(1e-5)); float l = dot(c, vec3(.2126, .7152, .0722)); c = max(mix(vec3(l), c, 1.09), vec3(1e-5)); c = .18 * pow(c / .18, vec3(1.07)); c *= mix(vec3(.955, 1., 1.06), vec3(1.025, 1., .965), smoothstep(.02, .7, l));
       c *= 1. - .3 * smoothstep(.45, 1.05, r); c *= 1. + (fract(sin(dot(vUv + uTime, vec2(12.9898, 78.233))) * 43758.5453) - .5) * .022; gl_FragColor = vec4(c, 1.); }`,
 };
 
@@ -68,7 +71,7 @@ class Game {
     this.linked = await this.askRoom(); const id = this.linked?.info?.track, { cny } = this.linked?.info?.settings ?? this.s; if (this.linked?.info) this.env = { weather: this.linked.info.settings.weather, time: this.linked.info.settings.time };
     await say('Surveying the circuit'); this.track = this.survey(CIRCUITS.some((c) => c.id === id) ? id : this.s.track, cny); this.noise = noiseTexture();
     const maps = bakeMaps(R, Q); WATER.uFine.value = maps.fine; WATER.uMacro.value = maps.macro; WATER.uCaustic.value = maps.caustic;
-    await say('Loading the car and sky'); [this.model, this.photo] = await Promise.all([loadCarModel(Q), loadPhotoSky(), loadPictures()]);
+    await say('Loading the car and sky'); [this.model, this.photo] = await Promise.all([loadCarModel(Q), loadSky(this.wantSky(), Q === 'low'), loadPictures(), loadSurfaces(Q)]);
     await say('Setting the light'); this.setSky();
     await say('Planting trees and building stands'); this.world = buildWorld(R, this.scene, this.track, this.noise, Q);
     await say('Rolling out the cars'); this.mirror = Q === 'low' ? null : new Reflections(R, this.scene, { size: Q === 'high' ? 256 : 128, faces: Q === 'high' ? 2 : 1 }); this.road = Q === 'low' ? null : new RoadMirror(R, this.scene, Q === 'high' ? 0.5 : 0.35); this.rain = new Rain(this.scene, { low: 2600, medium: 4200, high: 6000 }[Q]); this.fire = new Flames(this.scene, this.noise); this.rig = new CameraRig(this.track); this.fx = new Effects(this.scene, this.track); this.fx.light = this.sky.preset.lit ?? 1;
@@ -78,7 +81,8 @@ class Game {
     this.screens = new GameScreens(this.s, { go: (k) => this.go(k), resume: () => this.resume(), quit: () => this.leaveRoom(), telemetry: () => this.exportTelemetry(), setting: (k) => this.changed(k), bindWheel: (say2, stop) => this.input.bind(say2, stop) }, this.input.map);
 
     const samples = { low: 0, medium: 2, high: 4 }[Q], rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples });
-    this.comp = new EffectComposer(R, rt); this.comp.addPass(new RenderPass(this.scene, this.rig.cam)); if (Q !== 'low') this.comp.addPass((this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.2, 0.55, 1.35)));
+    if (Q !== 'low') rt.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
+    this.comp = new EffectComposer(R, rt); this.comp.addPass(new RenderPass(this.scene, this.rig.cam)); if (Q !== 'low') this.comp.addPass((this.shade = new Shade(this.rig.cam, { taps: Q === 'high' ? 14 : 8 }))); if (Q !== 'low') this.comp.addPass((this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.2, 0.55, 1.35)));
     this.comp.addPass((this.grade = new ShaderPass(GRADE))); this.comp.addPass(new OutputPass()); this.shine();
     addEventListener('resize', () => this.resize()); this.resize();
     document.addEventListener('visibilitychange', () => {
@@ -91,15 +95,18 @@ class Game {
     this.last = performance.now(); R.setAnimationLoop((t) => this.frame(t)); this.ready = true; if (!this.solo) this.net?.send({ t: 'away', on: document.hidden });
   }
 
+  wantSky() { return skyFor(this.track.def.night ? 'night' : this.env.time, RAIN[this.env.weather] ?? 0); }
+
   setSky() {
+    const kind = this.wantSky(); if (kind !== (this.photo?.userData.kind ?? null)) { this.photo = null; if (kind) loadSky(kind, this.s.quality === 'low').then((t) => { if (this.wantSky() === kind && this.photo !== t) { this.photo = t; this.setSky(); } }, (e) => console.warn('No sky', kind, e)); } // until it is here, a drawn sky takes its place
     if (this.sky) { this.scene.remove(this.sky.dome, this.sky.sun, this.sky.sun.target); this.sky.sun.shadow.map?.dispose(); this.sky.sun.dispose(); this.sky.dispose(); }
-    const time = this.track.def.night ? 'night' : this.env.time; this.sky = createSky(this.renderer, this.scene, time, this.noise, this.photo, RAIN[this.env.weather] ?? 0, lookOf(this.track).haze); const m = { low: 1024, medium: 2048, high: 4096 }[this.s.quality]; this.sky.sun.shadow.mapSize.set(m, m); this.sky.sun.shadow.bias = -0.00006; this.sky.sun.shadow.normalBias = 0.02;
-    const P = this.sky.preset, sc = P.env * 0.5; WATER.uRain.value = RAIN[this.env.weather] ?? 0; WATER.uSunW.value.copy(this.sky.dir); WATER.uSunC.value.setRGB(...P.sun).multiplyScalar(P.power); WATER.uSkyC.value.setRGB(...P.horizon.map((v, i) => (v + P.zenith[i]) * sc));
+    const time = this.track.def.night ? 'night' : this.env.time; this.sky = createSky(this.renderer, this.scene, time, this.noise, this.photo, RAIN[this.env.weather] ?? 0, lookOf(this.track).haze); const m = { low: 1024, medium: 2048, high: 4096 }[this.s.quality]; this.sky.sun.shadow.mapSize.set(m, m); this.sky.sun.shadow.bias = -0.00006 * (4096 / m) ** 0.5; this.sky.sun.shadow.normalBias = 0.02 * (4096 / m) ** 0.9;
+    const P = this.sky.preset, sc = P.env * 0.5; CLOUDS.value = WATER.uRain.value || this.env.weather === 'rain' ? 0 : { midday: 1, golden: 0.45 }[time] ?? 0; WATER.uRain.value = RAIN[this.env.weather] ?? 0; WATER.uSunW.value.copy(this.sky.dir); WATER.uSunC.value.setRGB(...P.sun).multiplyScalar(P.power); WATER.uSkyC.value.setRGB(...P.horizon.map((v, i) => (v + P.zenith[i]) * sc));
     this.renderer.toneMappingExposure = this.sky.preset.exposure; this.head = time === 'midday' ? 0 : 1; if (this.fx) this.fx.light = { midday: 1, golden: 0.72, overcast: 0.62, night: 0.6 }[time]; this.shine();
   }
 
   /** Lamps in the dark shine more than anything does by day. */
-  shine() { if (this.bloom) { const n = !!this.track.def.night; this.bloom.strength = n ? 0.42 : 0.2; this.bloom.radius = n ? 0.7 : 0.55; this.bloom.threshold = n ? 1.05 : 1.35; } }
+  shine() { this.grade?.uniforms.uWarm.value.set(...(this.sky.preset.warm ?? [1, 1, 1])); if (this.bloom) { const n = !!this.track.def.night; this.bloom.strength = n ? 0.42 : 0.2; this.bloom.radius = n ? 0.7 : 0.55; this.bloom.threshold = n ? 1.05 : 1.35; } }
 
   // --- Maps ------------------------------------------------------------------
 
