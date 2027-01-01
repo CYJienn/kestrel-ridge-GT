@@ -10,7 +10,7 @@ const ROOM_OPTS = [
   ['track', 'Map', []], ['cny', 'CNY theme', [[0, 'Off'], [1, 'On']]], ['races', 'Championship', []], ['warm', 'Practice laps', [[0, 'None'], [1, '1 lap'], [2, '2 laps'], [3, '3 laps']]],
   ['max', 'Places', [MIN_CARS, MAX_CARS]], ['by', 'Race length', [['laps', 'Laps'], ['km', 'Kilometers']]], ['limit', 'Time to finish', [MIN_LIMIT, MAX_LIMIT], 'minutes after the winner. Then the rest are out (DNF).'],
   ['weather', 'Weather', [['dry', 'Dry'], ['damp', 'Damp'], ['wet', 'Wet'], ['rain', 'Light rain']]], ['time', 'Light', [['midday', 'Midday'], ['golden', 'Golden hour'], ['overcast', 'Overcast']]],
-  ['level', 'New bots', [['rookie', 'Rookie'], ['amateur', 'Amateur'], ['pro', 'Pro'], ['elite', 'Elite']]], ['wear', 'Fuel and tires', [[1, 'Normal use'], [3, '3\u00d7'], [6, '6\u00d7']]],
+  ['level', 'New bots', [['rookie', 'Rookie'], ['amateur', 'Amateur'], ['pro', 'Pro'], ['elite', 'Elite']]], ['wear', 'Fuel and tires', [[1, 'Normal use'], [3, '3\u00d7'], [6, '6\u00d7']]], ['fans', 'Fans cheering', [[1, 'On'], [0, 'Off for everyone']]],
 ];
 const SERIES = [1, 3, 5, 10]; // the usual lengths of a championship, one map being a single race
 const RIMS = [RIM_DEFAULT, 0x17181a, 0xc9a227, 0xb5121b, 0xf0ece2, 0x1e4fa3];
@@ -52,16 +52,16 @@ export class GameScreens extends Screens {
 
   settings() {
     const r = this.draw('Settings', `<h2>Settings</h2>${this.options(['quality', 'steer'])}${this.aids()}
-      <label class="opt"><span>Volume</span><input type="range" min="0" max="1" step="0.05" value="${this.s.volume}"></label>
+      <label class="opt"><span>Volume</span><input type="range" min="0" max="1" step="0.05" value="${this.s.volume}"></label>${this.fans()}
       <div class="acts"><button class="go" type="button">Done</button><button class="plain" type="button" data-keys>Change keys</button></div>${this.keys()}`);
-    this.wireOptions(r); this.wireAids(r); r.querySelector('[data-keys]').onclick = () => this.controls(() => this.settings()); r.querySelector('input').oninput = (e) => { this.s.volume = +e.target.value; saveSettings(this.s); this.on.setting('volume'); }; r.querySelector('.go').onclick = () => this.on.go('home');
+    this.wireOptions(r); this.wireAids(r); this.wireFans(r); r.querySelector('[data-keys]').onclick = () => this.controls(() => this.settings()); r.querySelector('input').oninput = (e) => { this.s.volume = +e.target.value; saveSettings(this.s); this.on.setting('volume'); }; r.querySelector('.go').onclick = () => this.on.go('home');
   }
 
   // --- Room settings, shared by the create screen and the lobby --------------
 
-  /** `only` limits it to some of the settings, `names` gives them other labels. */
-  #roomOpts(v, floor = MIN_CARS, { only, names = {} } = {}) {
-    return ROOM_OPTS.filter(([k]) => (!only || only.includes(k)) && (k !== 'cny' || festiveToo(v))).map(([k, l0, vals, unit]) => {
+  /** `only` limits it to some of the settings, `skip` leaves one out, `names` gives them other labels. */
+  #roomOpts(v, floor = MIN_CARS, { only, skip, names = {} } = {}) {
+    return ROOM_OPTS.filter(([k]) => (!only || only.includes(k)) && k !== skip && (k !== 'cny' || festiveToo(v))).map(([k, l0, vals, unit]) => {
       const label = names[k] ?? l0;
       if (k === 'track') return `<div class="opt"><span>${v.races > 1 ? 'First map' : label}</span><button class="plain map-now" type="button" data-maps data-f="maps">${mapPicture(v.track)}<b>${esc(mapName(v.track))}</b>Change</button></div>`;
       if (k === 'races') {
@@ -77,7 +77,7 @@ export class GameScreens extends Screens {
           ${km ? `<small class="help">${one ? `${laps(lapsFor(v, v.track))} of ${(c.len / 1000).toFixed(2)} km` : 'Each map gets as many laps as it takes'}, rounded up to whole laps.</small>` : ''}</div></div>`;
       }
       if (k === 'time' && sure(v)?.night) return `<div class="opt"><span>${label}</span><span>Night, as in the real race</span></div>`;
-      if (!isRange(vals)) return `<div class="opt"><span id="r-${k}">${label}</span><div class="seg" role="group" aria-labelledby="r-${k}">${vals.map(([q, t]) => `<button type="button" data-r="${k}" data-v="${q}" data-f="${k}${q}" aria-pressed="${String(v[k]) === String(q)}">${t}</button>`).join('')}${k === 'cny' ? `<small class="help">Lanterns, a dragon, fireworks and music${sure(v)?.fest ? '' : ' at Sepang and Marina Bay'}.</small>` : k === 'time' && !sure(v) ? '<small class="help">Marina Bay is always raced at night.</small>' : ''}</div></div>`;
+      if (!isRange(vals)) return `<div class="opt"><span id="r-${k}">${label}</span><div class="seg" role="group" aria-labelledby="r-${k}">${vals.map(([q, t]) => `<button type="button" data-r="${k}" data-v="${q}" data-f="${k}${q}" aria-pressed="${String(v[k] ?? 1) === String(q)}">${t}</button>`).join('')}${k === 'cny' ? `<small class="help">Lanterns, a dragon, fireworks and music${sure(v)?.fest ? '' : ' at Sepang and Marina Bay'}.</small>` : k === 'time' && !sure(v) ? '<small class="help">Marina Bay is always raced at night.</small>' : k === 'fans' ? `<small class="help">${v.fans === 0 ? 'Nobody can turn it on during the race.' : 'Players can still turn it off for themselves.'}</small>` : ''}</div></div>`;
       return `<div class="opt"><span id="r-${k}">${label}</span>${step(k, k === 'max' ? Math.max(floor, vals[0]) : vals[0], vals[1], unit)}</div>`;
     }).join('');
   }
@@ -135,10 +135,10 @@ export class GameScreens extends Screens {
     const r = this.draw(solo ? 'Race solo' : 'Room', `${intro}
       ${field}
       ${this.#carRow(me.car)}
-      ${solo ? this.#roomOpts(st, MIN_CARS, { only: race ? null : ['track', 'cny', 'weather', 'time', 'wear'], names: { max: 'Cars' } }) : host ? this.#roomOpts(st, seats.length) : `<div class="opt"><span>${st.races > 1 ? 'First map' : 'Map'}</span><span class="map-now">${mapPicture(st.track)}<b>${esc(mapName(st.track))}</b></span></div><dl class="facts">${st.races > 1 ? `<div><dt>Championship</dt><dd>${maps(st.races)}</dd></div>` : ''}${festiveToo(st) ? `<div><dt>CNY theme</dt><dd>${st.cny ? 'On' : 'Off'}</dd></div>` : ''}<div><dt>Practice laps</dt><dd>${st.warm || 'None'}</dd></div><div><dt>Race</dt><dd>${length(st, st.races > 1 ? null : st.track)}</dd></div><div><dt>Weather</dt><dd>${say('weather')}</dd></div><div><dt>Light</dt><dd>${sure(st)?.night ? 'Night' : say('time')}</dd></div><div><dt>Time to finish</dt><dd>${st.limit} minutes after the winner</dd></div><div><dt>Fuel and tires</dt><dd>${say('wear')}</dd></div></dl>`}
-      <details class="more" ${this.more ? 'open' : ''}><summary data-f="more">Graphics, driving aids and keys</summary>${this.options(['quality', 'steer'])}${this.aids()}<div class="opt"><span>Keys</span><button class="plain" type="button" data-a="controls" data-f="controls">Change keys</button></div></details>
+      ${solo ? this.#roomOpts(st, MIN_CARS, { only: race ? null : ['track', 'cny', 'weather', 'time', 'wear'], skip: 'fans', names: { max: 'Cars' } }) : host ? this.#roomOpts(st, seats.length) : `<div class="opt"><span>${st.races > 1 ? 'First map' : 'Map'}</span><span class="map-now">${mapPicture(st.track)}<b>${esc(mapName(st.track))}</b></span></div><dl class="facts">${st.races > 1 ? `<div><dt>Championship</dt><dd>${maps(st.races)}</dd></div>` : ''}${festiveToo(st) ? `<div><dt>CNY theme</dt><dd>${st.cny ? 'On' : 'Off'}</dd></div>` : ''}<div><dt>Practice laps</dt><dd>${st.warm || 'None'}</dd></div><div><dt>Race</dt><dd>${length(st, st.races > 1 ? null : st.track)}</dd></div><div><dt>Weather</dt><dd>${say('weather')}</dd></div><div><dt>Light</dt><dd>${sure(st)?.night ? 'Night' : say('time')}</dd></div><div><dt>Time to finish</dt><dd>${st.limit} minutes after the winner</dd></div><div><dt>Fuel and tires</dt><dd>${say('wear')}</dd></div><div><dt>Fans cheering</dt><dd>${st.fans === 0 ? 'Off for everyone' : 'On'}</dd></div></dl>`}
+      <details class="more" ${this.more ? 'open' : ''}><summary data-f="more">Graphics, fans, driving aids and keys</summary>${this.options(['quality', 'steer'])}${this.fans()}${this.aids()}<div class="opt"><span>Keys</span><button class="plain" type="button" data-a="controls" data-f="controls">Change keys</button></div></details>
       <div class="acts"><p id="lobby-note" role="status">${!race ? 'You have the track to yourself, for as long as you like.' : host ? (seats.length < MIN_CARS ? (solo ? 'Add a bot to start.' : 'Send the link to a friend, or add a bot, to start.') : waiting.length ? `Not ready yet: ${waiting.map((s) => esc(s.name)).join(', ')}.` : plan(st)) : `${plan(st)} The host starts it.`}</p>${!race ? '<button class="go" type="button" data-a="practice" data-f="practice">Start practice</button>' : host ? `<button class="go" type="button" data-a="start" data-f="start" ${seats.length < MIN_CARS ? 'disabled' : ''}>${st.races > 1 ? 'Start championship' : st.warm ? 'Start practice laps' : 'Start qualifying'}</button>` : `<button class="go" type="button" data-a="ready" data-f="ready" aria-pressed="${!!mine?.ready}">${mine?.ready ? 'Ready. Waiting for host' : 'I\u2019m ready'}</button>`}${solo ? '' : '<button class="plain" type="button" data-a="free" data-f="free">Practice while you wait</button>'}<button class="plain" type="button" data-a="leave" data-f="leave">${solo ? 'Back' : 'Leave room'}</button></div>`);
-    this.on1(r, '[data-a]', (b) => act[b.dataset.a](b)); this.on1(r, '[data-mode]', (b) => act.mode(b.dataset.mode)); this.on1(r, '[data-kick]', (b) => act.kick(+b.dataset.kick)); if (host) this.#wireRoomOpts(r, st, act.set, act.maps); r.querySelectorAll('[data-level]').forEach((q) => (q.onchange = () => act.level(+q.dataset.level, q.value))); this.wireOptions(r); this.wireAids(r); r.querySelector('details').ontoggle = (e) => { this.more = e.target.open; }; if (!solo) r.querySelector('#link').onfocus = (e) => e.target.select();
+    this.on1(r, '[data-a]', (b) => act[b.dataset.a](b)); this.on1(r, '[data-mode]', (b) => act.mode(b.dataset.mode)); this.on1(r, '[data-kick]', (b) => act.kick(+b.dataset.kick)); if (host) this.#wireRoomOpts(r, st, act.set, act.maps); r.querySelectorAll('[data-level]').forEach((q) => (q.onchange = () => act.level(+q.dataset.level, q.value))); this.wireOptions(r); this.wireAids(r); this.wireFans(r); r.querySelector('details').ontoggle = (e) => { this.more = e.target.open; }; if (!solo) r.querySelector('#link').onfocus = (e) => e.target.select();
   }
   lobbyNote(text) { const n = document.getElementById('lobby-note'); if (n) n.textContent = text; }
 
@@ -247,8 +247,8 @@ export class GameScreens extends Screens {
   roomPause(N, act) {
     const S = N.session, voted = S?.ask?.ids.includes(N.id);
     const r = this.draw('Menu', `<h2>Menu</h2><p>The others are still driving, so your car rolls on while this is open.</p><div class="acts"><button class="go" type="button" data-a="resume">Back to the car</button><button class="plain" data-a="halt" type="button" ${voted ? 'disabled' : ''}>${voted ? 'You voted to pause' : 'Vote to pause'}</button><button class="plain" data-a="leave" type="button">Leave room</button>${N.host ? `<button class="plain" data-a="stop" type="button">${ENDS[S?.kind]}</button>${S?.of ? '<button class="plain" data-a="end" type="button">End championship</button>' : ''}` : ''}<button class="plain" data-a="controls" type="button">Change keys</button></div>${this.options(['steer'])}${this.aids()}
-      <label class="opt"><span>Volume</span><input type="range" min="0" max="1" step="0.05" value="${this.s.volume}"></label>${this.keys()}`);
-    this.on1(r, '[data-a]', (b) => act[b.dataset.a]()); this.wireAids(r); this.wireOptions(r); r.querySelector('.go').focus(); r.querySelector('input').oninput = (e) => { this.s.volume = +e.target.value; saveSettings(this.s); this.on.setting('volume'); };
+      <label class="opt"><span>Volume</span><input type="range" min="0" max="1" step="0.05" value="${this.s.volume}"></label>${this.fans()}${this.keys()}`);
+    this.on1(r, '[data-a]', (b) => act[b.dataset.a]()); this.wireAids(r); this.wireFans(r); this.wireOptions(r); r.querySelector('.go').focus(); r.querySelector('input').oninput = (e) => { this.s.volume = +e.target.value; saveSettings(this.s); this.on.setting('volume'); };
   }
 }
 /** What happens after the start, in one line. */

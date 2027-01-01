@@ -88,7 +88,8 @@ test('damaged or foreign messages are refused', () => {
 
 test('names, cars and settings from other people are cleaned', () => {
   assert.equal(cleanName('  <img src=x onerror=alert(1)>  '), 'img src=x oner'); assert.equal(cleanName('\u0000 '), 'Driver'); assert.equal(cleanName('小明'), '小明'); assert.equal(shortName('小明 Lee'), '小明L');
-  assert.deepEqual(cleanSettings({ max: 99, laps: -3, weather: 'snow', level: 'pro', extra: 1 }), { max: 24, by: 'laps', laps: 1, dist: 15, limit: 3, level: 'pro', weather: 'dry', time: 'midday', wear: 1, track: 'kestrel', warm: 0, races: 1, cny: 0 });
+  assert.deepEqual(cleanSettings({ max: 99, laps: -3, weather: 'snow', level: 'pro', extra: 1 }), { max: 24, by: 'laps', laps: 1, dist: 15, limit: 3, level: 'pro', weather: 'dry', time: 'midday', wear: 1, track: 'kestrel', warm: 0, races: 1, cny: 0, fans: 1 });
+  for (const [given, kept] of [[0, 0], [1, 1], [-3, 0], ['off', 1], [undefined, 1]]) assert.equal(cleanSettings({ fans: given }).fans, kept, String(given)); assert.equal(cleanSettings({ laps: 4 }, { ...cleanSettings({ fans: 0 }) }).fans, 0, 'other changes leave it alone');
   const c = cleanCar({ a: -5, b: 'x', num: 1000, st: 2.4 }); assert.equal(c.a, 0); assert.equal(c.num, 99); assert.equal(c.st, 2); assert.ok(Number.isInteger(c.b));
 });
 

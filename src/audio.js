@@ -27,7 +27,7 @@ class Engine extends AudioWorkletProcessor {
 registerProcessor('engine', Engine);`;
 
 export class Sound {
-  constructor() { this.ready = false; this.volume = 0.7; this.clips = {}; this.stands = []; this.fest = false; this.wait = 30; }
+  constructor() { this.ready = false; this.volume = 0.7; this.clips = {}; this.stands = []; this.fest = false; this.wait = 30; this.cheering = true; }
 
   async start() {
     if (this.ctx) { this.ctx.resume(); return; }
@@ -90,7 +90,7 @@ export class Sound {
     for (const at of [0.36, 1.6, 2.7, 4.05]) setTimeout(() => this.burst(120, 0.45, 0.8), (at + 0.35) * 1000); this.cheer(0.5, 3); setTimeout(() => this.cheer(1, 9), 4400);
   }
 
-  /** `engines` off leaves only the crowd; `slow` below 1 is slow motion. */
+  /** `cheering` off keeps the fans quiet, everything else stays as it is. `engines` off leaves only the crowd; `slow` below 1 is slow motion. */
   update(car, cars, cam, mode, active, { engines = true, slow = 1 } = {}) {
     if (!this.ready) return;
     const t = this.ctx.currentTime, set = (p, v, k = 0.03) => p.setTargetAtTime(v, t, k), on = active ? 1 : 0;
@@ -100,7 +100,7 @@ export class Sound {
     // The fans in the nearest grandstand cheer as the car goes past them: loud beside them, a murmur from far away.
     const e = cam.matrixWorld.elements; let by = 0, pan = 0, far = 400; this.inside = mode === 'cockpit';
     if (engines) for (const q of this.stands) { const dx = q.x - cam.position.x, dz = q.z - cam.position.z, a = clamp(-(dx * q.tx + dz * q.tz), -q.half, q.half), nx = dx + q.tx * a, nz = dz + q.tz * a, d = Math.hypot(nx, nz), v = q.size / (1 + (Math.max(0, d - 8) / 26) ** 2); if (d < far) far = d; if (v > 0.02) { by += v; pan += v * clamp((nx * e[0] + nz * e[2]) / (d + 6), -1, 1); } }
-    const roar = clamp(Math.max(this.cheerV, Math.min(1, by) * (0.5 + 0.5 * clamp(car.speed / 40, 0, 1))), 0, 1); set(this.crowd.g.gain, roar * (this.inside ? 0.8 : 1.05), 0.18); set(this.crowd.f.frequency, (this.cheerV > by ? 6500 : clamp(7500 - far * 38, 1300, 7500)) * (this.inside ? 0.55 : 1), 0.15); set(this.crowd.p.pan, by ? (pan / by) * 0.75 : 0, 0.12);
+    const roar = !this.cheering ? 0 : clamp(Math.max(this.cheerV, Math.min(1, by) * (0.5 + 0.5 * clamp(car.speed / 40, 0, 1))), 0, 1); set(this.crowd.g.gain, roar * (this.inside ? 0.8 : 1.05), 0.18); set(this.crowd.f.frequency, (this.cheerV > by ? 6500 : clamp(7500 - far * 38, 1300, 7500)) * (this.inside ? 0.55 : 1), 0.15); set(this.crowd.p.pan, by ? (pan / by) * 0.75 : 0, 0.12);
     if (!active) return;
     if (!engines) { for (const v of [this.own, ...this.others, this.skid, this.skid2, this.rough, this.wind, this.spray]) set(v.g.gain, 0, 0.1); set(this.whineG.gain, 0); return; }
     const inside = mode === 'cockpit', near = mode !== 'tv', pitch = 0.55 + 0.45 * slow;

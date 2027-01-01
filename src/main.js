@@ -78,7 +78,7 @@ class Game {
     this.cockpit = buildCockpit(); this.sound = new Sound(); this.sound.volume = this.s.volume; this.sound.place(this.world.stands, this.track.fest); this.input = new Input(); this.touch = new Touch(this.input, () => this.s.steer); this.rear = new RearView(R, this.scene, Q); this.hud = new Hud(); this.hud.setTrack(this.track);
     document.getElementById('ask').addEventListener('click', (e) => { const b = e.target.closest('[data-ask]'); if (!b) return; b.blur(); if (b.dataset.ask === 'yes') this.yes(); else this.freeOver(); });
     document.getElementById('watch').addEventListener('click', (e) => { const b = e.target.closest('[data-step]'); if (b) { this.stepTo = +b.dataset.step; b.blur(); } else if (e.target.closest('.now')) this.enough = true; });
-    this.screens = new GameScreens(this.s, { go: (k) => this.go(k), resume: () => this.resume(), quit: () => this.leaveRoom(), telemetry: () => this.exportTelemetry(), setting: (k) => this.changed(k), bindWheel: (say2, stop) => this.input.bind(say2, stop) }, this.input.map);
+    this.screens = new GameScreens(this.s, { go: (k) => this.go(k), resume: () => this.resume(), quit: () => this.leaveRoom(), telemetry: () => this.exportTelemetry(), setting: (k) => this.changed(k), quiet: () => this.quiet, bindWheel: (say2, stop) => this.input.bind(say2, stop) }, this.input.map);
 
     const samples = { low: 0, medium: 2, high: 4 }[Q], rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples });
     if (Q !== 'low') rt.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
@@ -139,6 +139,8 @@ class Game {
   changed(k) {
     if (k === 'quality') location.reload(); if (k === 'volume') this.sound.volume = this.s.volume; if (this.race && this.state !== 'menu') this.applyAids();
   }
+  /** Who keeps the fans quiet for everyone in this room: 'you' are the host, or the 'host' did it. */
+  get quiet() { return this.net && !this.solo && this.net.room?.settings.fans === 0 ? (this.net.host ? 'you' : 'host') : ''; }
   applyAids() { const e = this.race.playerEntry; if (!e?.player || e.driver || e.remote) return; for (const k of ['abs', 'tc', 'esc', 'auto']) e.car.assist[k] = this.s[k]; }
 
   setRace(opt) {
@@ -470,7 +472,7 @@ class Game {
     this.fx.line.visible = !tv && this.s.line; this.fx.lineU.uS.value = car.proj.s; this.fx.lineU.uV.value = car.vf;
     this.grade.uniforms.uBlur.value = tv ? 0 : clamp((car.speed - 30) / 60, 0, 1) * (inside ? 0.022 : 0.05); this.grade.uniforms.uTime.value = this.t % 10;
     if (this.state === 'drive' && !this.gridUp) { if (!race.running) { if (race.lights !== this.litN) { if (race.lights) this.sound.beep(520); this.world.setLights(race.lights); } this.litN = race.lights; this.hud.lights(race.lights, true); } this.hud.update(race, now, { delta }); if (race.opt.net) this.hud.tags(this.nameTags(entry, cam)); if (this.debug) this.hud.debug(car, this.fps); }
-    this.sound.update(car, race.cars, cam, view, play || this.podium ? true : this.state === 'drive' && !this.gridUp && !this.still, { engines: !this.podium, slow: play?.slow ?? 1 });
+    this.sound.cheering = this.s.fans && !this.quiet; this.sound.update(car, race.cars, cam, view, play || this.podium ? true : this.state === 'drive' && !this.gridUp && !this.still, { engines: !this.podium, slow: play?.slow ?? 1 });
     const live = this.state === 'paused' ? 0 : dt; cam.updateMatrixWorld(); WATER.uClock.value = this.t % 3600; this.fleet.px.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / this.pxH; this.rain.update(cam, live, this.pxH);
     if (live) this.fire.update(this.fleet.cars, live, this.t % 60, cam.position, (who, p) => { if (this.state === 'drive') this.sound.burst(150 + 120 * Math.random(), 0.07, (who === car ? 0.3 : 0.08) * p, 'lowpass'); });
     this.renderer.info.reset(); WATER.uMirrorOn.value = 0;

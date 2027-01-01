@@ -2,7 +2,7 @@ import { esc } from './hud.js';
 import { ACTIONS, DEFAULT_KEYS, SLOTS, assign, keyName, keyNames, saveKeys, usable } from '../keys.js';
 
 const SETTINGS = 'krgt.settings', STEERING = ['buttons', 'fixed', 'moving']; // how phones steer. An older choice, 'slide', was only ever the default.
-export const DEFAULTS = { mode: 'race', laps: 5, rivals: 11, level: 'amateur', weather: 'rain', time: 'midday', wear: 1, track: 'kestrel', cny: 0, quality: 'high', steer: 'buttons', volume: 0.7, abs: true, tc: true, esc: true, auto: true, line: true, countersteer: true, v: 2 };
+export const DEFAULTS = { mode: 'race', laps: 5, rivals: 11, level: 'amateur', weather: 'rain', time: 'midday', wear: 1, track: 'kestrel', cny: 0, quality: 'high', steer: 'buttons', volume: 0.7, fans: true, abs: true, tc: true, esc: true, auto: true, line: true, countersteer: true, v: 2 };
 export const loadSettings = () => { try { const s = JSON.parse(localStorage.getItem(SETTINGS) || '{}'); if (s.v !== DEFAULTS.v) { delete s.weather; delete s.v; } if (!STEERING.includes(s.steer)) delete s.steer; if (!s.quality && globalThis.matchMedia?.('(pointer: coarse)').matches) s.quality = 'low'; return { ...DEFAULTS, ...s }; } catch { return { ...DEFAULTS }; } };
 export const saveSettings = (s) => { try { localStorage.setItem(SETTINGS, JSON.stringify(s)); } catch { /* private mode */ } };
 
@@ -15,6 +15,9 @@ export class Screens {
   close() { this.unlisten?.(); this.root.replaceChildren(); this.open = null; }
   mount(name, html) { this.unlisten?.(); this.root.innerHTML = `<section aria-label="${name}"><div class="side">${html}</div></section>`; this.open = name; return this.root.firstChild; }
   aids() { return `<div class="opt"><span id="aid-l">Driving aids</span><div class="seg" role="group" aria-labelledby="aid-l">${AIDS.map(([k, l]) => `<button type="button" data-aid="${k}" aria-pressed="${!!this.s[k]}">${l}</button>`).join('')}</div></div>`; }
+  /** The cheering, for this device only. A host who turned it off for the room has the last word. */
+  fans() { const no = this.on.quiet(), now = !no && this.s.fans; return `<div class="opt"><span id="fans-l">Fans cheering</span><div><div class="seg" role="group" aria-labelledby="fans-l">${[[1, 'On'], [0, 'Off']].map(([v, t]) => `<button type="button" data-fans="${v}" data-f="fans-${v}" aria-pressed="${now === !!v}" ${no ? 'disabled' : ''}>${t}</button>`).join('')}</div><small class="help">${no ? `${no === 'you' ? 'You' : 'The host'} turned it off for everyone in this room.` : 'Only on this device.'}</small></div></div>`; }
+  wireFans(r) { const B = r.querySelectorAll('[data-fans]'); B.forEach((b) => (b.onclick = () => { this.s.fans = b.dataset.fans === '1'; B.forEach((q) => q.setAttribute('aria-pressed', q === b)); saveSettings(this.s); this.on.setting('fans'); })); }
   wireAids(r) { r.querySelectorAll('[data-aid]').forEach((b) => (b.onclick = () => { const k = b.dataset.aid; this.s[k] = !this.s[k]; b.setAttribute('aria-pressed', this.s[k]); saveSettings(this.s); this.on.setting(k); })); }
 
   options(keys) { return OPTS.filter(([k]) => keys.includes(k)).map(([k, l, v]) => `<div class="opt" data-row="${k}"><span id="o-${k}">${l}</span><div class="seg" role="group" aria-labelledby="o-${k}">${v.map(([q, t]) => `<button type="button" data-k="${k}" data-v="${q}" aria-pressed="${this.s[k] === q}">${t}</button>`).join('')}</div></div>`).join(''); }
@@ -58,11 +61,11 @@ export class Screens {
 
   pause(info) {
     const r = this.mount('Paused', `<h2>Paused</h2><div class="acts"><button class="go" type="button">Resume</button>${info.free ? `<button class="plain" data-b="ready" type="button">${info.free.host ? 'Back to the room' : info.free.seat?.ready ? 'I\u2019m not ready' : 'I\u2019m ready'}</button>${info.free.host ? '' : '<button class="plain" data-b="room" type="button">Back to the room</button>'}<button class="plain" data-b="garage" type="button">Your car</button>` : ''}<button class="plain" data-b="restart" type="button">${info.cup ? 'Restart championship' : info.kind ? 'Restart race' : 'Restart practice'}</button>${info.kind ? `<button class="plain" data-b="stop" type="button">${{ warm: 'End practice now', qualify: 'End qualifying now', race: 'End race now' }[info.kind]}</button>` : ''}${info.cup ? '<button class="plain" data-b="end" type="button">End championship</button>' : ''}${info.free ? '' : '<button class="plain" data-a="quit" type="button">Quit to menu</button>'}</div>${this.options(['steer'])}${this.aids()}
-      <label class="opt"><span>Volume</span><input type="range" min="0" max="1" step="0.05" value="${this.s.volume}"></label>
+      <label class="opt"><span>Volume</span><input type="range" min="0" max="1" step="0.05" value="${this.s.volume}"></label>${this.fans()}
       <div><p id="trace-l">${info.trace ? 'Speed over the lap: last lap in orange, best lap in purple.' : 'Finish a lap to see your speed trace here.'}</p><canvas id="trace" aria-labelledby="trace-l" ${info.trace ? '' : 'hidden'}></canvas></div>
       <div class="acts"><button class="plain" data-a="telemetry" type="button" ${info.trace ? '' : 'hidden'}>Download telemetry</button><button class="plain" type="button" data-keys>Change keys</button><button class="plain" id="wheel" type="button">Set up steering wheel</button></div><p id="wheel-msg" role="status" hidden></p>${this.keys()}`);
     r.querySelector('.go').onclick = () => this.on.resume(); r.querySelector('.go').focus(); r.querySelectorAll('[data-a]').forEach((b) => (b.onclick = () => this.on[b.dataset.a]())); r.querySelectorAll('[data-b]').forEach((b) => (b.onclick = () => info[b.dataset.b]()));
-    r.querySelector('input').oninput = (e) => { this.s.volume = +e.target.value; saveSettings(this.s); this.on.setting('volume'); }; this.wireOptions(r); this.wireAids(r); this.wheel(r); r.querySelector('[data-keys]').onclick = info.controls; if (info.trace) this.#trace(info.trace);
+    r.querySelector('input').oninput = (e) => { this.s.volume = +e.target.value; saveSettings(this.s); this.on.setting('volume'); }; this.wireOptions(r); this.wireAids(r); this.wireFans(r); this.wheel(r); r.querySelector('[data-keys]').onclick = info.controls; if (info.trace) this.#trace(info.trace);
   }
 
   #trace({ last, best, L }) {
