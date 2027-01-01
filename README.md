@@ -147,13 +147,22 @@ To pit, take the lane on the right before the main straight and stop in your box
 
 ## How it is drawn
 
-- **Road**: crushed stone, cracks, sealed joints, repairs, rubber and oil, all from procedural noise. At startup `maps.js` bakes tiling normal, height and roughness maps from it on the graphics card.
+- **Ground, walls and buildings**: scans of real grass, gravel, rock, sand, concrete and asphalt, laid in two turned copies so that no repeat shows, and photographed building fronts fitted to a whole number of windows. `surface.js` also ages concrete and steel with dirt, joints and streaks.
+- **Road**: crushed stone, cracks, sealed joints, repairs, rubber and oil, from procedural noise on top of the scanned asphalt. At startup `maps.js` bakes tiling normal, height and roughness maps from it on the graphics card.
 - **Wet road**: water fills the gaps between stones first, then forms puddles with rings from raindrops. A planar reflection mirrors the scene in them, and caustics ripple on the bottom and over the lower body of the cars. Low graphics uses the sky alone for road reflections.
+- **Sky**: photographs for midday, evening and rain. They light the whole scene, and clouds cast slow shadows on the ground.
+- **Soft shade**: corners and the ground under a car get less light, worked out from the depth of the picture (`ao.js`, Medium and High).
 - **Sun shadows**: contact hardening, so they are sharp where something touches the ground and softer further away.
 - **Leaves and grass**: sunlight scatters through them when they are lit from behind.
-- **Cars**: a Fresnel rim, a fine highlight along every sharp edge, and beads of rain on the paint.
+- **Cars**: lacquer that is never quite flat, LED lenses, mesh in the air intakes, brake dust, a Fresnel rim, a fine highlight along every sharp edge, and beads of rain on the paint.
 - **Fire**: flames from the exhaust on gear changes and when lifting off, and brake discs that glow when hot. Both are brighter than white, which feeds the bloom (Medium and High).
 - **Picture**: rendered in HDR, graded, then ACES filmic tone mapping.
+
+| Graphics | What you get |
+|---|---|
+| Low | The same photographs in half size, one look-up each, simple shadow edges. Made for phones and older laptops. |
+| Medium | Adds relief on every surface, soft shade, glow, wet road mirrors, and softer shadows. |
+| High | Adds surfaces in full size, sharper shadows, more trees, and a sharper picture. |
 
 ## Where things are
 
@@ -162,15 +171,16 @@ To pit, take the lane on the right before the main straight and stop in your box
 - `src/online.js`: follows a room from lobby to results.
 - `server/`: `room.js` has the rules of a room, `index.js` runs it on Cloudflare.
 - `src/render/`: sky, ground, scenery, cars, live reflections, effects and cameras. `maps.js` bakes the surface maps, `themes.js` says what the land of each map looks like, `venue.js` builds the grandstands with their fans, the pit buildings and towers, `marina.js` Singapore, `sepang.js` and `flags.js` the flags and letters, `festive.js` Chinese New Year, `scenery.js` has the sea, rocks, cacti, wind turbines and the city, `podium.js` the ceremony, `water.js` rain, puddles and the road mirror, `shadows.js` soft shadows and light through leaves, and `fire.js` the exhaust flames. `model.js` turns the donor car into a GT racer and `car.js` paints it.
-- `public/`: the car model, the sky photograph, the sounds, and pictures of leaves and fans.
-- `tools/`: `blender/` makes the pictures of leaves and fans, `sounds.py` cuts the recordings. The game does not need them to run.
+- `public/`: the car model, the photographs of skies, surfaces and building fronts, the sounds, and pictures of leaves, fans and garages.
+- `tools/`: `blender/` makes the pictures of leaves, fans and garages, `skies.py`, `surfaces.py` and `fronts.py` prepare the photographs, `sounds.py` cuts the recordings. The game does not need them to run.
 - `src/ui/`: HUD, menus and styles. `rooms.js` has the start page, rooms, garage, results and championship, `maps.js` the pictures of the maps. `touch.js` has the controls for phones.
 - `src/audio.js`, `src/input.js`, `src/keys.js`, `src/records.js`, `src/profile.js`, `src/main.js`: sound, controls, key settings, saved best laps, your name and car, and the main loop.
 
 ## Credits
 
 - **Car body**: "[Car Concept](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept)" by Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The file in `public/car/` is the unmodified original. The game changes the car when it loads: it is rescaled and reshaped at the tail, given a race kit (wing, splitter, skirts, diffuser, driver), and repainted in invented team colors. Keep this credit if you share the game. The file also contains the Khronos and 3D Commerce logos, trademarks of the Khronos Group that the license does not cover; the game does not display them.
-- **Midday sky**: "[Kloofendal 48d Partly Cloudy (Pure Sky)](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky)" from Poly Haven, CC0.
+- **Skies**: [midday](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky), [evening](https://polyhaven.com/a/kloppenheim_06_puresky) and [rain](https://polyhaven.com/a/overcast_soil_puresky) from Poly Haven, CC0.
+- **Surfaces and buildings**: scans of grass, gravel, rock, sand, concrete and asphalt, and photographed building fronts, from [Poly Haven](https://polyhaven.com) and [ambientCG](https://ambientcg.com), CC0. `public/licenses.txt` lists each one.
 - **Cheering**: "cheering and clapping crowd 1" and "2" by AlaskaRobotics ([221568](https://freesound.org/s/221568/), [221567](https://freesound.org/s/221567/)), CC0.
 - **Fireworks**: "Fireworks - explode and fizz" and "fireworks exploding 1" by soundmary ([117615](https://freesound.org/s/117615/), [117616](https://freesound.org/s/117616/)), and "Fireworks July 3, 2012" by daveincamas ([160563](https://freesound.org/s/160563/)), all CC0.
 - **Lion dance drums**: "Chinese Hong Kong folk drums and gongs beating 02" by Jor92 ([792545](https://freesound.org/s/792545/)), CC0.

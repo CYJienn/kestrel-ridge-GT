@@ -6,8 +6,16 @@ Source: https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarC
 The file car/CarConcept.glb is an unmodified copy. The game changes the car when it loads.
 The Khronos and 3D Commerce logos in the file are trademarks of the Khronos Group and are not covered by this license.
 
-Midday sky: "Kloofendal 48d Partly Cloudy (Pure Sky)" from Poly Haven, CC0.
-Source: https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
+Skies from Poly Haven, all CC0 (https://creativecommons.org/publicdomain/zero/1.0/), converted and cropped:
+- sky/midday.webp: "Kloofendal 48d Partly Cloudy (Pure Sky)", https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
+- sky/golden.webp: "Kloppenheim 06 (Pure Sky)", https://polyhaven.com/a/kloppenheim_06_puresky
+- sky/overcast.webp: "Overcast Soil (Pure Sky)", https://polyhaven.com/a/overcast_soil_puresky
+
+Scanned surfaces and photographed buildings, all CC0, adjusted and packed into single pictures (scenery/surfaces.webp, scenery/fronts.webp, scenery/towers.webp):
+- Poly Haven: gravel_floor_02, sandy_gravel_02, sparse_grass and rough_concrete, https://polyhaven.com/textures
+- ambientCG: Grass004, Rock030, Concrete031, Asphalt025C, Facade001, Facade005, Facade006, Facade009, Facade010, Facade011, Facade017, Facade018A, Facade019A and Facade021A, https://ambientcg.com
+
+The garages (scenery/garages.webp) are made for this game with Blender.
 
 Music of the Chinese New Year theme (sound/new-year-end.mp3, sound/new-year-short.mp3):
 "Shenyang" Kevin MacLeod (incompetech.com)

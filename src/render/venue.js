@@ -3,24 +3,38 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng, clamp } from '../sim/math.js';
 import * as TX from './textures.js';
+import { weathered } from './surface.js';
 
 const std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.8, ...o });
 export const shadowed = (m, c = true, r = true) => { m.castShadow = c; m.receiveShadow = r; return m; };
 
 /** Shapes of many colors that become one mesh. */
+/** Long parts get a joint every ten metres, so that they can follow the ground. */
+const joints = (l) => (l > 30 ? Math.ceil(l / 10) : 1);
+
+/** Lets a long building follow the ground below it: every part rises by `lift(z)`. */
+export function follow(group, lift) {
+  const m = new THREE.Matrix4();
+  group.traverse((o) => {
+    if (!o.isMesh) return;
+    if (o.isInstancedMesh) { for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); m.elements[13] += lift(m.elements[14]); o.setMatrixAt(i, m); } o.instanceMatrix.needsUpdate = true; return; }
+    const P = o.geometry.attributes.position; for (let i = 0; i < P.count; i++) P.setY(i, P.getY(i) + lift(P.getZ(i))); P.needsUpdate = true; o.geometry.computeBoundingSphere();
+  });
+}
+
 export class Kit {
   constructor() { this.parts = []; }
   add(g, hex, k = 1) {
     const q = g.index ? g.toNonIndexed() : g, c = new THREE.Color(hex).multiplyScalar(k), n = q.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
     q.setAttribute('color', new THREE.BufferAttribute(a, 3)); q.deleteAttribute('uv'); this.parts.push(q); return this;
   }
-  box(w, h, d, x, y, z, hex, k = 1) { return this.add(new THREE.BoxGeometry(w, h, d).translate(x, y, z), hex, k); }
+  box(w, h, d, x, y, z, hex, k = 1) { return this.add(new THREE.BoxGeometry(w, h, d, 1, 1, joints(d)).translate(x, y, z), hex, k); }
   /** A round or square bar from one point to another. */
-  bar(a, b, r, hex, sides = 6) { const A = new THREE.Vector3(...a), d = new THREE.Vector3(...b).sub(A), L = d.length(), g = new THREE.CylinderGeometry(r, r, L, sides, 1, true).translate(0, L / 2, 0); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())).translate(A.x, A.y, A.z); return this.add(g, hex); }
+  bar(a, b, r, hex, sides = 6) { const A = new THREE.Vector3(...a), d = new THREE.Vector3(...b).sub(A), L = d.length(), g = new THREE.CylinderGeometry(r, r, L, sides, joints(L), true).translate(0, L / 2, 0); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize())).translate(A.x, A.y, A.z); return this.add(g, hex); }
   /** A flat outline in x and y, `deep` metres thick along z. */
-  slab(pts, deep, z, hex, k = 1) { const s = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))); return this.add(new THREE.ExtrudeGeometry(s, { depth: deep, bevelEnabled: false, curveSegments: 4 }).translate(0, 0, z - deep / 2), hex, k); }
+  slab(pts, deep, z, hex, k = 1) { const s = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))); return this.add(new THREE.ExtrudeGeometry(s, { depth: deep, steps: joints(deep), bevelEnabled: false, curveSegments: 4 }).translate(0, 0, z - deep / 2), hex, k); }
   geometry() { return mergeGeometries(this.parts); }
-  mesh(o) { return shadowed(new THREE.Mesh(this.geometry(), std({ vertexColors: true, roughness: 0.7, ...o }))); }
+  mesh(o, age) { return shadowed(new THREE.Mesh(this.geometry(), weathered(std({ vertexColors: true, roughness: 0.7, ...o }), { amount: 0.75, bump: 0.45, streaks: 0.6, ...age }))); }
 }
 
 /** What the crowd reacts to: the clock and the four cars nearest to the camera (x, z and how much of a show they are). */
@@ -32,13 +46,15 @@ function fans() {
   if (crowdMat) return crowdMat; const m = (crowdMat = std({ map: TX.fansTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 1 })); m.alphaToCoverage = true; m.userData.keep = true;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, CROWD);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aFan; uniform float uT; uniform vec3 uShow[4];')
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aFan; varying vec3 vFan; uniform float uT; uniform vec3 uShow[4];')
       .replace('#include <uv_vertex>', `#include <uv_vertex>
         vec3 fAt = (modelMatrix * instanceMatrix * vec4(0., 0., 0., 1.)).xyz; float fNear = 0.; for (int i = 0; i < 4; i++) fNear = max(fNear, uShow[i].z * (1. - smoothstep(14., 75., distance(fAt.xz, uShow[i].xy))));
         float fUp = step(.93 - .86 * fNear, fract(aFan.y * 7.31 + floor(uT * .35 + aFan.y * 9.) * .618034)); vMapUv = vec2((aFan.x + mix(uv.x, 1. - uv.x, step(.5, fract(aFan.y * 31.7)))) / 16., (uv.y + fUp) * .5);`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y += fUp * abs(sin(uT * 5.5 + aFan.y * 61.)) * (.03 + .11 * fNear); transformed.x += fUp * uv.y * .05 * sin(uT * 3.1 + aFan.y * 47.);');
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFan = vec3(fract(aFan.y * 13.7), fract(aFan.y * 71.3), uv.y);\ntransformed.y += fUp * abs(sin(uT * 5.5 + aFan.y * 61.)) * (.03 + .11 * fNear); transformed.x += fUp * uv.y * .05 * sin(uT * 3.1 + aFan.y * 47.);');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vFan;').replace('#include <map_fragment>', `#include <map_fragment>
+      { float fl = dot(diffuseColor.rgb, vec3(.3, .59, .11)); diffuseColor.rgb = mix(vec3(fl), diffuseColor.rgb, .58 + .3 * vFan.y) * mix(vec3(.62, .64, .7), vec3(1.02, .98, .92), vFan.x) * mix(.3, 1., smoothstep(.02, .5, vFan.z)); }`);
   };
-  m.customProgramCacheKey = () => 'fans'; return m;
+  m.customProgramCacheKey = () => 'fans-2'; return m;
 }
 /** People at the given places: [x, y, z, yaw]. */
 export function crowd(list, R) {
@@ -79,7 +95,7 @@ export function grandstand({ L, rows, seats = [0x2f5d8f, 0x3b6fa6], accent = 0xb
   if (roof !== 'none') {
     const bays = Math.max(2, Math.round(L / 9)), nose = -3.4, deep = dep + 1.6 - nose, sky = (u) => top - 0.9 + 2.1 * Math.sin(u * 1.45), X = (u) => dep + 1.6 - u * deep;
     if (roof === 'wing') {
-      const sheet = (o, hex, k) => { const q = new THREE.PlaneGeometry(1, L + 1.6, 12, 1).rotateX(-Math.PI / 2), p = q.attributes.position; for (let i = 0; i < p.count; i++) { const u = 0.5 - p.getX(i); p.setX(i, X(u)); p.setY(i, sky(u) + o); } if (o < 0) q.index.array.reverse(); q.computeVertexNormals(); K.add(q, hex, k); }; sheet(0.12, 0xeceae4, 1); sheet(-0.1, 0xd3c8ff, 2.4); K.box(0.14, 0.62, L + 1.6, X(1) - 0.05, sky(1) + 0.02, 0, accent).box(0.1, 0.4, L + 1.6, X(0), sky(0), 0, pale);
+      const sheet = (o, hex, k) => { const q = new THREE.PlaneGeometry(1, L + 1.6, 12, 1).rotateX(-Math.PI / 2), p = q.attributes.position; for (let i = 0; i < p.count; i++) { const u = 0.5 - p.getX(i); p.setX(i, X(u)); p.setY(i, sky(u) + o); } if (o < 0) q.index.array.reverse(); q.computeVertexNormals(); K.add(q, hex, k); }; sheet(0.12, 0xeceae4, 1); sheet(-0.1, 0xe2e0da, 1.5); K.box(0.14, 0.62, L + 1.6, X(1) - 0.05, sky(1) + 0.02, 0, accent).box(0.1, 0.4, L + 1.6, X(0), sky(0), 0, pale);
       for (let k = 0; k < 6; k++) { const u = 0.1 + k * 0.165; K.box(0.12, 0.2, L + 1, X(u), sky(u) - 0.2, 0, 0x7f868a); }
       for (let k = 0; k <= bays; k++) { const z = -L / 2 + (k * L) / bays, p = []; for (let j = 0; j <= 8; j++) p.push([X(j / 8), sky(j / 8) - 0.22]); for (let j = 8; j >= 0; j--) p.push([X(j / 8), sky(j / 8) - 0.45 - 1.15 * Math.sin((1 - j / 8) * 1.5)]); K.slab(p, 0.16, z, 0xe6e5df, 0.95); K.bar([dep + 0.9, 0, z], [dep + 0.9, sky(0.05) - 0.5, z], 0.19, 0xdedcd5, 10); K.bar([dep + 2.6, 0.2, z], [X(0.05), sky(0.05) - 0.4, z], 0.07, steel); }
     } else { // tubes, as for a stand that is put up for one weekend
@@ -94,10 +110,10 @@ export function grandstand({ L, rows, seats = [0x2f5d8f, 0x3b6fa6], accent = 0xb
 
 /** The pit building: open garages, one or two decks of glass with balconies full of guests, and a roof like a wing. The track is towards +x. */
 export function pitBuilding({ len, decks = 1, accent = 0xb3261e, night = false, seed = 3 }) {
-  const n = Math.max(6, Math.round(len / 6.6)), bay = len / n, K = new Kit(), G = new Kit(), Lt = new Kit(), g = new THREE.Group(), R = rng(seed), white = 0xe6e5df, grey = 0x8f959a, dark = 0x1e2226, people = [], floor = 4.6, up = 3.9, top = floor + decks * up;
-  K.box(14, 0.12, len, -7, 0.06, 0, 0x6d7073).box(0.3, floor, len, -13.9, floor / 2, 0, white).box(0.2, 3.6, len, -7.4, 1.8, 0, 0xd8d8d2);
+  const n = Math.max(6, Math.round(len / 6.6)), bay = len / n, walls = [], K = new Kit(), G = new Kit(), Lt = new Kit(), g = new THREE.Group(), R = rng(seed), white = 0xe6e5df, grey = 0x8f959a, dark = 0x1e2226, people = [], floor = 4.6, up = 3.9, top = floor + decks * up;
+  K.box(14.1, 1.3, len, -7, -0.53, 0, 0x8f9295).box(0.3, floor, len, -13.9, floor / 2, 0, white).box(0.2, 3.6, len, -7.4, 1.8, 0, 0xd8d8d2);
   const tools = [0xb3261e, 0x23527c, 0xd59b2d, 0x2f6b4f, 0x3a3f45, 0xd9772b];
-  for (let k = 0; k <= n; k++) { const z = -len / 2 + k * bay; K.box(7.4, 3.6, 0.16, -3.7, 1.8, z, 0xcfcfc9).box(0.5, floor, 0.5, 0.05, floor / 2, z, white); if (k === n) break; const c = tools[(k * 5 + 1) % 6], m = z + bay / 2; K.box(0.7, 1.0, 1.6, -6.9, 0.5, m - 1.6, c).box(0.72, 0.06, 1.7, -6.9, 1.03, m - 1.6, 0x2a2d31).box(0.1, 1.3, 2.2, -7.2, 2.1, m + 1.2, 0x15191d).box(0.5, 1.9, 0.9, -6.9, 0.95, m + 2.5, c, 0.7);
+  for (let k = 0; k <= n; k++) { const z = -len / 2 + k * bay; K.box(7.4, 3.6, 0.16, -3.7, 1.8, z, 0xcfcfc9).box(0.5, floor, 0.5, 0.05, floor / 2, z, white); if (k === n) break; const c = tools[(k * 5 + 1) % 6], m = z + bay / 2; { const q = new THREE.PlaneGeometry(bay - 0.16, 3.6).rotateY(Math.PI / 2).translate(-7.24, 1.8, m), uv = q.attributes.uv, t = (k * 5 + 1) % 6; for (let i = 0; i < 4; i++) uv.setXY(i, ((t % 3) + uv.getX(i)) / 3, (1 - (t / 3 | 0) + uv.getY(i)) / 2); walls.push(q); } K.box(0.62, 0.95, 1.1, -5.2 + (k % 3) * 0.9, 0.5, m - 2.55, c).box(0.64, 0.05, 1.16, -5.2 + (k % 3) * 0.9, 1.0, m - 2.55, 0x2a2d31);
     for (let q = 0; q < 2; q++) for (let j = 0; j < 4; j++) K.add(new THREE.CylinderGeometry(0.33, 0.33, 0.27, 14).translate(-1.6 - q * 0.75, 0.14 + j * 0.28, m + 2.55), 0x17181a, 0.8 + 0.4 * (j % 2)); Lt.box(4.5, 0.05, 0.22, -3.8, 3.5, m - 1.2, 0xffffff).box(4.5, 0.05, 0.22, -3.8, 3.5, m + 1.2, 0xffffff); }
   K.box(7.6, 0.2, len, -3.6, 3.68, 0, 0xb9bab6).box(0.3, 0.95, len + 0.4, 0.2, 4.1, 0, 0x24292e);
   for (let d = 0; d < decks; d++) {
@@ -112,7 +128,9 @@ export function pitBuilding({ len, decks = 1, accent = 0xb3261e, night = false, 
   for (let z = -len / 2 + 3; z < len / 2; z += 4.4) K.box(0.1, 1.4, 2.6, -14.0, 2.4, z, 0x1b2730); g.add(K.mesh());
   g.add(shadowed(new THREE.Mesh(G.geometry(), std({ vertexColors: true, color: night ? 0x3a3428 : 0x1a2830, roughness: 0.06, metalness: 0.75, envMapIntensity: 1.5, transparent: true, opacity: 0.88, ...(night && { emissive: 0xffd9a0, emissiveIntensity: 0.16 }) })), false));
   g.add(new THREE.Mesh(Lt.geometry(), std({ color: 0x111111, emissive: 0xfff4e0, emissiveIntensity: night ? 2.4 : 1.6 }))); g.add(crowd(people, R));
-  const sign = TX.garageSigns(), strip = new THREE.Mesh(new THREE.PlaneGeometry(len, 0.72).rotateY(Math.PI / 2).translate(0.37, 4.1, 0), std({ map: sign, roughness: 0.5, ...(night && { emissive: 0xffffff, emissiveMap: sign, emissiveIntensity: 0.35 }) })), uv = strip.geometry.attributes.uv; for (let i = 0; i < 4; i++) uv.setX(i, (uv.getX(i) * n) / 24); g.add(strip);
+  const room = TX.garageWalls(), inside = new THREE.Mesh(mergeGeometries(walls), std({ map: room, roughness: 0.6, emissive: 0xffffff, emissiveMap: room, emissiveIntensity: night ? 0.75 : 0.3 })); inside.receiveShadow = true; g.add(inside);
+  const paint = new THREE.Mesh(new THREE.PlaneGeometry(7.3, len, 1, joints(len)).rotateX(-Math.PI / 2).translate(-3.65, 0.135, 0), std({ color: 0x6c7276, roughness: 0.24, envMapIntensity: 0.3 })); paint.receiveShadow = true; g.add(paint);
+  const sign = TX.garageSigns(), strip = new THREE.Mesh(new THREE.PlaneGeometry(len, 0.72, joints(len)).rotateY(Math.PI / 2).translate(0.37, 4.1, 0), std({ map: sign, roughness: 0.5, ...(night && { emissive: 0xffffff, emissiveMap: sign, emissiveIntensity: 0.35 }) })), uv = strip.geometry.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, (uv.getX(i) * n) / 24); g.add(strip);
   g.userData = { top: top + 0.8, n, bay }; return g;
 }
 

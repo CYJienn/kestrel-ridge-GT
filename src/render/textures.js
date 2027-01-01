@@ -52,8 +52,8 @@ export function noiseTexture(size = 512) {
   return t;
 }
 
-/** Pictures of twigs, needles, a palm leaf and the fans, modelled and rendered in Blender (tools/blender). They have to be here before a map is built. */
-const PICTURES = ['leaf', 'autumn', 'blossom', 'needle', 'palm', 'fans'], pictures = {};
+/** Pictures of twigs, needles, a palm leaf, the fans and the garages, modelled and rendered in Blender (tools/blender). They have to be here before a map is built. */
+const PICTURES = ['leaf', 'autumn', 'blossom', 'needle', 'palm', 'fans', 'garages'], pictures = {};
 export async function loadPictures() {
   const L = new THREE.TextureLoader(); await Promise.all(PICTURES.map(async (k) => { const t = await L.loadAsync(`${import.meta.env?.BASE_URL ?? '/'}scenery/${k}.webp`); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; pictures[k] = t; }));
 }
@@ -63,6 +63,8 @@ export const palmTexture = () => pictures.palm;
 export const needleTexture = () => pictures.needle;
 /** 16 people next to each other: sitting in the lower half, on their feet in the upper half. */
 export const fansTexture = () => pictures.fans;
+/** The back walls of six garages, three next to each other in two rows. */
+export const garageWalls = () => pictures.garages;
 /** A name on a strip of cloth, for the start gantry. */
 export const nameTexture = (text, { bg = '#e8e4d8', ink = '#1c2b39', flag = null } = {}) => canvas(1024, 128, (g, w, h) => { g.fillStyle = bg; g.fillRect(0, 0, w, h); g.fillStyle = ink; g.textAlign = 'center'; g.textBaseline = 'middle'; let s = 104; do { g.font = `italic 800 ${s}px "Barlow Condensed", "Arial Narrow", Arial`; s -= 3; } while (g.measureText(text).width > w * (flag ? 0.6 : 0.92)); g.fillText(text, w / 2, h / 2 + 5); if (flag) { const q = flag.image, k = 100 / q.height; for (const x of [16, w - 16 - q.width * k]) g.drawImage(q, x, 14, q.width * k, 100); return; } g.fillStyle = '#ff6a13'; g.fillRect(0, h - 9, w, 9); });
 export const SPONSORS = [
